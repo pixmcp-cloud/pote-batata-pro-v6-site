@@ -76,6 +76,8 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
  async function wallet(t,uid){const w=await t.get('users/'+uid+'/aiWallet/main');if(!w||!Number.isSafeInteger(w.data?.balance)||w.data.balance<0||w.data.balance>100000000)fail('Carteira IA inválida.',423);return w;}
  const cloneRegistryPath='voicePilotOperations/cloneRegistry';
  const cloneLockPath='voicePilotOperations/cloneLock';
+ const sharedLockPath='voicePilotOperations/active';
+ const busyVoiceLock=lock=>['reserved','reconcile'].includes(lock?.data?.state);
  async function cloneRecords(env){return transaction(env,async t=>(await t.get(cloneRegistryPath))?.data?.voices||{});}
  async function usableVoices(env){const [catalog,records]=await Promise.all([voices(env),cloneRecords(env)]);return catalog.filter(v=>records[v.id]?.requiresVerification!==true).map(v=>records[v.id]?{...v,description:records[v.id].description,officialClone:true}:v);}
  async function cloneCreate(env,uid,body){
@@ -84,11 +86,11 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
   if(s.can_use_instant_voice_cloning!==true)fail('Clonagem não disponível no plano.',423);
   const jobPath='voiceCloneJobs/'+x.requestId;
   const existing=await transaction(env,async t=>{
-   await profile(t,uid);const job=await t.get(jobPath),lock=await t.get(cloneLockPath),registry=await t.get(cloneRegistryPath);
+   await profile(t,uid);const job=await t.get(jobPath),lock=await t.get(cloneLockPath),registry=await t.get(cloneRegistryPath),shared=await t.get(sharedLockPath);
    if(job){if(job.data.uid!==uid)fail('Solicitação inválida.',403);if(job.data.state==='completed')return {voiceId:job.data.voiceId,state:job.data.voiceState};fail('Clonagem já solicitada; conciliação obrigatória.',409);}
-   if(['reserved','reconcile'].includes(lock?.data?.state))fail('Existe clonagem pendente de conciliação.',409);
+   if(busyVoiceLock(lock)||busyVoiceLock(shared))fail('Existe operacao de voz pendente de conciliacao.',409);
    if(Object.keys(registry?.data?.voices||{}).length>=100)fail('Limite de vozes oficiais atingido.',423);
-   await t.commit([put(jobPath,{uid,name:x.name,description:x.description,consentRef:x.consentRef,consentConfirmed:true,state:'reserved'},null,['createdAt']),put(cloneLockPath,{uid,requestId:x.requestId,state:'reserved'},lock)]);return null;
+   await t.commit([put(jobPath,{uid,name:x.name,description:x.description,consentRef:x.consentRef,consentConfirmed:true,state:'reserved'},null,['createdAt']),put(cloneLockPath,{uid,requestId:x.requestId,state:'reserved'},lock),put(sharedLockPath,{uid,requestId:x.requestId,operation:'clone',state:'reserved'},shared)]);return null;
   });
   if(existing)return existing;
   try{
@@ -100,15 +102,15 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
    const requiresVerification=v.requires_verification!==false||Boolean(v.library_voice_match);
    const state=requiresVerification?'verification_required':'draft';
    await transaction(env,async t=>{
-    const registry=await t.get(cloneRegistryPath),job=await t.get(jobPath),lock=await t.get(cloneLockPath);
-    if(job?.data?.state!=='reserved'||lock?.data?.requestId!==x.requestId)fail('Conciliação necessária.',409);
+    const registry=await t.get(cloneRegistryPath),job=await t.get(jobPath),lock=await t.get(cloneLockPath),shared=await t.get(sharedLockPath);
+    if(job?.data?.state!=='reserved'||lock?.data?.requestId!==x.requestId||shared?.data?.requestId!==x.requestId||shared.data.operation!=='clone'||shared.data.state!=='reserved'||shared.data.uid!==uid)fail('Conciliação necessária.',409);
     const entries=registry?.data?.voices||{};if(Object.hasOwn(entries,v.voice_id))fail('Voz já cadastrada.',409);
     const record={name:x.name,description:x.description,consentRef:x.consentRef,consentConfirmed:true,requiresVerification,state,createdBy:uid,createdAt:clock()};
-    await t.commit([put(cloneRegistryPath,{voices:{...entries,[v.voice_id]:record}},registry),put(jobPath,{...job.data,state:'completed',voiceId:v.voice_id,voiceState:state},job),put(cloneLockPath,{uid,requestId:x.requestId,state:'completed'},lock)]);
+    await t.commit([put(cloneRegistryPath,{voices:{...entries,[v.voice_id]:record}},registry),put(jobPath,{...job.data,state:'completed',voiceId:v.voice_id,voiceState:state},job),put(cloneLockPath,{uid,requestId:x.requestId,state:'completed'},lock),put(sharedLockPath,{...shared.data,state:'completed'},shared)]);
    });
    return {voiceId:v.voice_id,state};
   }catch(e){
-   try{await transaction(env,async t=>{const job=await t.get(jobPath),lock=await t.get(cloneLockPath);if(job?.data?.state==='reserved'&&lock?.data?.requestId===x.requestId)await t.commit([put(jobPath,{...job.data,state:'reconcile'},job),put(cloneLockPath,{...lock.data,state:'reconcile'},lock)]);});}catch{}
+   try{await transaction(env,async t=>{const job=await t.get(jobPath),lock=await t.get(cloneLockPath),shared=await t.get(sharedLockPath);if(job?.data?.state==='reserved'&&lock?.data?.requestId===x.requestId&&shared?.data?.requestId===x.requestId&&shared.data.operation==='clone'&&shared.data.state==='reserved'&&shared.data.uid===uid)await t.commit([put(jobPath,{...job.data,state:'reconcile'},job),put(cloneLockPath,{...lock.data,state:'reconcile'},lock),put(sharedLockPath,{...shared.data,state:'reconcile'},shared)]);});}catch{}
    fail(e.publicStatus?e.message:'Clonagem não confirmada. Não repita antes da conciliação.',502);
   }
  }
@@ -139,10 +141,10 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
   const s=await subscription(env);
   if(s.character_limit-s.character_count<PREVIEW_MAX_CHARS)fail('Cota insuficiente para preparar a amostra.',423);
   const reservation=await transaction(env,async t=>{
-   await profile(t,uid);const prior=await t.get(path),budget=await t.get(budgetPath),lock=await t.get(lockPath);
+   await profile(t,uid);const prior=await t.get(path),budget=await t.get(budgetPath),lock=await t.get(lockPath),legacyClone=await t.get(cloneLockPath);
    if(prior?.data?.state==='ready')return {audio:prior.data.audio,phrase:prior.data.phrase};
    if(prior)fail('Amostra já solicitada.',409);
-   if(['reserved','reconcile'].includes(lock?.data?.state))fail('Existe locução em andamento ou pendente de conciliação.',409);
+   if(busyVoiceLock(lock)||busyVoiceLock(legacyClone))fail('Existe locução em andamento ou pendente de conciliação.',409);
    const count=budget?.data?.count??0;
    const ids=budget?.data?.voiceIds??catalog.slice(0,PREVIEW_MAX).map(v=>v.id);
    if(!Array.isArray(ids)||!ids.includes(id)||!Number.isSafeInteger(count)||count<0||count>=PREVIEW_MAX)fail('Limite de amostras iniciais atingido.',423);
@@ -236,11 +238,11 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
     const path=base+'/voiceAiOrders/'+id,lockPath='voicePilotOperations/active';
     const s=await subscription(env),catalog=await actorVoices(env,actor);
     const q=await transaction(env,async t=>{
-     const p=await profile(t,uid,actor),w=await wallet(t,uid),order=await t.get(path),lock=await t.get(lockPath);
+     const p=await profile(t,uid,actor),w=await wallet(t,uid),order=await t.get(path),lock=await t.get(lockPath),legacyClone=await t.get(cloneLockPath);
      const data=order?.data;
      if(!canReserve({profile:p.data,commercial:true,quote:data,balance:w.data.balance,uid,now:clock(),admin:actor.admin}))fail('Cota expirou, foi usada ou saldo insuficiente.',409);
      const franchiseUser=isFranchise(p.data),rules=quoteRules(data.options?.modelId??'eleven_flash_v2_5',actor,franchiseUser,env);
-     if(lock?.data?.state==='reserved'||lock?.data?.state==='reconcile')fail('Ha geracao em andamento ou pendente de conciliacao.',409);
+     if(busyVoiceLock(lock)||busyVoiceLock(legacyClone))fail('Ha geracao em andamento ou pendente de conciliacao.',409);
      if(durationQuote(data.text,data.seconds,cfg,rules.quote).credits!==data.credits||!catalog.some(v=>v.id===data.voiceId)||s.character_limit-s.character_count<data.text.length)fail('Cotacao ou cota alterada.',409);
      validateVoiceOptions(data.options,{allowV4:rules.allowV4});
      const f=isFranchise(p.data)?await franchiseAllocation(t,s,uid):null;
