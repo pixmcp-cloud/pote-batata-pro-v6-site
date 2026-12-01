@@ -1,0 +1,58 @@
+name: Voice Studio - real isolated validation
+on:
+  push:
+    branches: [qa/voice-real-20261201]
+    paths: ['.github/workflows/voice-real-isolated.yml']
+permissions:
+  contents: read
+concurrency:
+  group: voice-real-isolated-20261201
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Existing key - read-only quota and billing checks
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.CHAVE_LIVRESOM_ELEVENLABS }}
+        run: node voice_backend/check_provider.mjs
+      - name: Existing Worker - binding names and health only
+        env:
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          try {
+            if(!process.env.CF_ACCOUNT||!process.env.CF_TOKEN)throw Error();
+            const u='https://api.cloudflare.com/client/v4/accounts/'+process.env.CF_ACCOUNT+'/workers/scripts/pote-batata-guard-staging/settings';
+            const r=await fetch(u,{headers:{Authorization:'Bearer '+process.env.CF_TOKEN},signal:AbortSignal.timeout(15000),redirect:'error'});
+            const j=await r.json();
+            if(!r.ok||!j.success)throw Error();
+            for(const name of ['ELEVENLABS_API_KEY','GCP_CLIENT_EMAIL','GCP_PRIVATE_KEY'])if(!j.result.bindings.some(x=>x.name===name&&x.type==='secret_text'))throw Error();
+            const h=await(await fetch('https://pote-batata-guard-staging.pixmcp.workers.dev/voice/health',{signal:AbortSignal.timeout(12000)})).json();
+            if(h.voicePilot!==true||h.stockWrites!==false)throw Error();
+            console.log('Existing bindings and health verified without reading secret values.');
+          }catch{console.error('WORKER_READINESS_NOT_VERIFIED');process.exit(1)}
+          JS
+      - name: Install and test candidate
+        run: |
+          npm ci --prefix workers/antifraud --ignore-scripts --no-audit --no-fund
+          node --test workers/antifraud/test/voice_pilot.test.mjs
+          node --test voice_backend/policy.test.mjs
+      - name: One real synthesis - isolated wallet and premade voice
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.CHAVE_LIVRESOM_ELEVENLABS }}
+        run: |
+          command -v ffprobe
+          command -v ffmpeg
+          node qa/voice/real-provider-once.mjs
+          ffprobe -v error -show_entries format=duration,size:stream=codec_name,sample_rate,channels -of json "$RUNNER_TEMP/nucleobit-voice-qa.mp3"
+          ffmpeg -v error -i "$RUNNER_TEMP/nucleobit-voice-qa.mp3" -f null -
