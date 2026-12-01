@@ -4,7 +4,7 @@ import {createFirestoreRepository} from './firestore.mjs';
 import {durationQuote,validateText,validateVoiceOptions,commercialReady,canReserve} from '../../../voice_backend/policy.mjs';
 import {PREVIEW_MAX_CHARS,choosePreviewPhrase,PREVIEW_MAX,previewPath,encodePreview,decodePreview} from './voice_preview.mjs';
 import {validateClone} from '../../../voice_backend/clone_policy.mjs';
-const origins=new Set(['https://pdv.livresom.com','https://potobatata-b71f3.web.app','https://pixmcp-cloud.github.io']);
+const origins=new Set(['https://pdv.livresom.com','https://potobatata-b71f3.web.app','https://pixmcp-cloud.github.io','https://nucleobit.com.br']);
 // During ADM-only homologation, use actual account voices. No publication to customers.
 const validVoiceId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(id);
 const cfg={commercialApproved:true,licensedTiers:['starter'],providerMicroBrlPer1000:1500000,creditMicroBrl:1100000};

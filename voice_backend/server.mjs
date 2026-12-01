@@ -16,7 +16,7 @@ const cfg={
  providerMicroBrlPer1000:Number(process.env.VOICE_PROVIDER_MICRO_BRL_PER_1000),
  creditMicroBrl:Number(process.env.AI_CREDIT_MICRO_BRL)
 };
-const originSet=new Set(['https://pdv.livresom.com','https://potobatata-b71f3.web.app','https://pixmcp-cloud.github.io']);
+const originSet=new Set(['https://pdv.livresom.com','https://potobatata-b71f3.web.app','https://pixmcp-cloud.github.io','https://nucleobit.com.br']);
 const voiceIds=(process.env.VOICE_ALLOWED_IDS||'').split(',').filter(x=>/^[A-Za-z0-9_-]{1,100}$/.test(x));
 const key=process.env.ELEVENLABS_API_KEY;
 const wallet=uid=>db.doc('users/'+uid+'/aiWallet/main');

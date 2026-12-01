@@ -347,3 +347,15 @@ test("F05 V5: contagem bebida exige inteiro e bloqueia fraudes",async()=>{
  assert.equal(accepted.status,200);
  assert.equal(db.current(recordPath(UID,UNIVERSE,"beverages","suco")).record.item.stock,2);
 });
+
+test("official domain preflight does not activate inventory writes",async()=>{
+ const {db}=makeStore(),app=appFor(db);
+ const allowed={...env,ENABLE_WRITES:"false",ALLOWED_ORIGINS:"https://pdv.livresom.com,https://potobatata-b71f3.web.app,https://nucleobit.com.br"};
+ for(const origin of ["https://nucleobit.com.br","https://pdv.livresom.com"]){
+  const response=await app.fetch(new Request("https://example.workers.dev/v1/inventory/adjust",{method:"OPTIONS",headers:{Origin:origin}}),allowed);
+  assert.equal(response.status,204);assert.equal(response.headers.get("Access-Control-Allow-Origin"),origin);
+ }
+ assert.equal((await app.fetch(new Request("https://example.workers.dev/v1/inventory/adjust",{method:"OPTIONS",headers:{Origin:"https://nucleobit.com"}}),allowed)).status,403);
+ assert.equal((await app.fetch(request(payload(OP1),undefined,"https://nucleobit.com.br"),allowed)).status,423);
+ assert.equal(db.current(recordPath(UID,UNIVERSE,"ingredients","batata")).record.item.stock,400);
+});

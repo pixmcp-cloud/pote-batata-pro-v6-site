@@ -80,3 +80,12 @@ for(const source of ["stock_ui.js","stock_ext.js","stock_update_modal.js"]){
 }
 assert.match(bridge,/V5 Firestore reload/);
 console.log("PASS F05 V5: caminhos, perdas, ponte desativada e Worker fail-closed.");
+
+// Additive allowlist for the new official domain; never enable writes.
+for(const file of ["wrangler.toml","wrangler.private.toml","wrangler.voice-pilot.toml"]){
+ const cfg=read("workers/antifraud/"+file);
+ const origins=cfg.match(/^ALLOWED_ORIGINS = "([^"]+)"/m)[1].split(",");
+ assert.deepEqual(origins,["https://pdv.livresom.com","https://potobatata-b71f3.web.app","https://nucleobit.com.br"]);
+ assert.match(cfg,/^ENABLE_WRITES = "false"/m);
+}
+console.log("PASS official domain allowlist; legacy preserved, writes disabled.");

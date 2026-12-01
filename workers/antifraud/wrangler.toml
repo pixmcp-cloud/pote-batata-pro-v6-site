@@ -6,5 +6,5 @@ preview_urls = false
 
 [vars]
 FIREBASE_PROJECT_ID = "potobatata-b71f3"
-ALLOWED_ORIGINS = "https://pdv.livresom.com,https://potobatata-b71f3.web.app"
+ALLOWED_ORIGINS = "https://pdv.livresom.com,https://potobatata-b71f3.web.app,https://nucleobit.com.br"
 ENABLE_WRITES = "false"

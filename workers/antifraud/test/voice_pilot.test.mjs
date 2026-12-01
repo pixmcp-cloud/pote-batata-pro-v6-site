@@ -54,3 +54,14 @@ test('Preview budget cap and ambiguous failure prevent duplicate provider calls'
 });
 
 test('eleven neutral phrases and bounded random selection',()=>{assert.equal(PREVIEW_PHRASES.length,11);assert.equal(new Set(PREVIEW_PHRASES).size,11);assert.equal(choosePreviewPhrase(()=>0),PREVIEW_PHRASES[0]);assert.equal(choosePreviewPhrase(()=>0.99999),PREVIEW_PHRASES[10]);assert.ok(PREVIEW_MAX_CHARS<=100);});
+
+test('official domain preflight preserves authentication and rejects foreign origins',async()=>{
+ const {handler,calls}=setup();
+ for(const origin of ['https://nucleobit.com.br','https://pdv.livresom.com']){
+  const r=await handler(new Request('https://example.com/voice/status',{method:'OPTIONS',headers:{Origin:origin}}),env);
+  assert.equal(r.status,204);assert.equal(r.headers.get('Access-Control-Allow-Origin'),origin);
+ }
+ assert.equal((await handler(new Request('https://example.com/voice/status',{method:'OPTIONS',headers:{Origin:'https://nucleobit.com'}}),env)).status,403);
+ const noAuth=await handler(new Request('https://example.com/voice/status',{method:'POST',headers:{Origin:'https://nucleobit.com.br'}}),env);
+ assert.equal(noAuth.status,401);assert.equal(calls(),0);
+});
