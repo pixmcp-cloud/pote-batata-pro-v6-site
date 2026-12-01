@@ -1,0 +1,91 @@
+name: Voice Studio - deploy restricted real-wallet canary
+on:
+  push:
+    branches: [qa/voice-wallet-live-20261201]
+    paths: ['.github/workflows/voice-wallet-canary.yml']
+permissions:
+  contents: read
+concurrency:
+  group: voice-staging-deploy
+  cancel-in-progress: false
+jobs:
+  canary:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test isolated candidate
+        run: |
+          npm ci --prefix workers/antifraud --ignore-scripts --no-audit --no-fund
+          npm --prefix workers/antifraud run check
+          npm --prefix workers/antifraud test
+          node --test voice_backend/policy.test.mjs
+      - name: Verify existing bindings and choose one standard voice
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ELEVENLABS_API_KEY: ${{ secrets.CHAVE_LIVRESOM_ELEVENLABS }}
+        run: |
+          node --input-type=module <<'JS'
+          import {appendFileSync} from 'node:fs';
+          import {commercialReady} from './voice_backend/policy.mjs';
+          try{
+            const root='https://pote-batata-guard-staging.pixmcp.workers.dev';
+            const h=await(await fetch(root+'/voice/health',{signal:AbortSignal.timeout(15000)})).json();
+            if(h.voicePilot!==true||h.stockWrites!==false||h.scope!=='adm-only')throw Error();
+            const base='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/pote-batata-guard-staging';
+            const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN};
+            const r=await fetch(base+'/settings',{headers,signal:AbortSignal.timeout(15000),redirect:'error'}),j=await r.json();
+            if(!r.ok||!j.success)throw Error();
+            for(const n of ['ELEVENLABS_API_KEY','GCP_CLIENT_EMAIL','GCP_PRIVATE_KEY','VOICE_PROBE_TOKEN'])if(!j.result.bindings.some(x=>x.name===n&&x.type==='secret_text'))throw Error();
+            const deployments=await(await fetch(base+'/deployments',{headers,signal:AbortSignal.timeout(15000)})).json();
+            const prior=deployments.result?.deployments?.[0]||deployments.result?.[0];
+            if(!deployments.success||!prior||prior.versions?.length!==1||prior.versions[0].percentage!==100)throw Error();
+            const v=prior.versions[0].version_id;
+            if(!/^[0-9a-f-]{36}$/.test(v))throw Error();
+            console.log('ROLLBACK_VERSION='+v);
+            appendFileSync(process.env.GITHUB_ENV,'ROLLBACK_VERSION='+v+'\n');
+            const get=async(path)=>{const q=await fetch('https://api.elevenlabs.io'+path,{headers:{'xi-api-key':process.env.ELEVENLABS_API_KEY},redirect:'error',signal:AbortSignal.timeout(15000)});if(!q.ok)throw Error();return q.json()};
+            const s=await get('/v1/user/subscription');if(!commercialReady(s,{commercialApproved:true,licensedTiers:['starter']})||!Number.isSafeInteger(s.character_limit)||!Number.isSafeInteger(s.character_count)||s.character_limit-s.character_count<1000)throw Error();
+            const cat=await get('/v2/voices?page_size=100');
+            const voice=cat.voices?.find(x=>x.category==='premade'&&/^[A-Za-z0-9_-]{1,100}$/.test(x.voice_id));
+            if(!voice)throw Error();
+            appendFileSync(process.env.GITHUB_ENV,'QA_VOICE_ID='+voice.voice_id+'\n');
+            console.log('Existing bindings, rollback version, subscription and standard voice confirmed.');
+          }catch{console.error('PREFLIGHT_FAILED_NO_DEPLOY');process.exit(1)}
+          JS
+      - name: Publish only one-account canary and verify
+        working-directory: workers/antifraud
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+          CI: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ROLLBACK_VERSION"
+          test -n "$QA_VOICE_ID"
+          cp wrangler.voice-pilot.toml wrangler.voice-wallet-qa.toml
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path('wrangler.voice-wallet-qa.toml')
+          s=p.read_text().replace('VOICE_CUSTOMER_PILOT_ENABLED = "false"','VOICE_CUSTOMER_PILOT_ENABLED = "true"').replace('VOICE_CUSTOMER_COMMERCIAL_APPROVED = "false"','VOICE_CUSTOMER_COMMERCIAL_APPROVED = "true"')
+          s+='\nVOICE_CUSTOMER_UID_HASHES = "1b2a46b6467f4f95882a54ec97abfdc99fbcff4ac7b1163c64b880bbf2aa56e4"\nVOICE_CUSTOMER_UIDS = ""\nVOICE_CUSTOMER_VOICE_IDS = "'+os.environ['QA_VOICE_ID']+'"\n'
+          p.write_text(s)
+          PY
+          npx --no-install wrangler deploy --config wrangler.voice-wallet-qa.toml --dry-run --outdir .wrangler/voice-wallet-qa
+          npx --no-install wrangler deploy --config wrangler.voice-wallet-qa.toml --keep-vars
+          if ! curl --retry 3 --retry-all-errors -fsS https://pote-batata-guard-staging.pixmcp.workers.dev/voice/health | node -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{const j=JSON.parse(s);if(j.scope!=="customer-canary"||!j.voicePilot||j.stockWrites!==false)process.exit(1);console.log("CANARY_HEALTH_OK")})'; then
+            npx --no-install wrangler rollback "$ROLLBACK_VERSION" --config wrangler.voice-wallet-qa.toml --message "QA health failed"
+            exit 1
+          fi
+          code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST https://pote-batata-guard-staging.pixmcp.workers.dev/voice/status)"
+          test "$code" = 401

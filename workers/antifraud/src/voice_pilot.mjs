@@ -24,7 +24,7 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
  }
  async function voices(env){
   let v;try{v=await(await provider(env,'/v2/voices?page_size=100')).json();}catch(e){if(e.publicStatus)throw e;fail('ELEVENLABS_CATALOG_INVALID_RESPONSE',502);}
-  return (Array.isArray(v.voices)?v.voices:[]).filter(x=>validVoiceId(x.voice_id)).map(x=>({id:x.voice_id,name:String(x.name||'Voz').slice(0,120),description:String(x.description||'').slice(0,250),labels:Object.fromEntries(['gender','age','accent','language'].filter(k=>typeof x.labels?.[k]==='string').map(k=>[k,x.labels[k].slice(0,80)])),previewUrl:typeof x.preview_url==='string'?x.preview_url:null}));
+  return (Array.isArray(v.voices)?v.voices:[]).filter(x=>validVoiceId(x.voice_id)).map(x=>({id:x.voice_id,category:String(x.category||''),name:String(x.name||'Voz').slice(0,120),description:String(x.description||'').slice(0,250),labels:Object.fromEntries(['gender','age','accent','language'].filter(k=>typeof x.labels?.[k]==='string').map(k=>[k,x.labels[k].slice(0,80)])),previewUrl:typeof x.preview_url==='string'?x.preview_url:null}));
  }
  async function transaction(env,fn){const t=await repo(env).transaction();try{return await fn(t)}finally{await t.rollback();}}
  function profileForPolicy(data){
@@ -41,16 +41,18 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
   if(isFranchise(data)||!authorized(data,clock(),false))fail('Licenca PRO/Vitalicio nao autorizada.',403);
   return {...p,data};
  }
- function customerScope(env,user){
+ async function customerScope(env,user){
   if(env.VOICE_CUSTOMER_PILOT_ENABLED!=='true'||env.VOICE_CUSTOMER_COMMERCIAL_APPROVED!=='true')return false;
   const ids=String(env.VOICE_CUSTOMER_UIDS||'').split(',').filter(x=>/^[A-Za-z0-9:_-]{1,128}$/.test(x));
-  return ids.includes(user.uid)&&Boolean(String(env.VOICE_CUSTOMER_VOICE_IDS||'').trim());
+  const hashes=String(env.VOICE_CUSTOMER_UID_HASHES||'').split(',').filter(x=>/^[a-f0-9]{64}$/.test(x));
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(user.uid)))).map(x=>x.toString(16).padStart(2,'0')).join('');
+  return (ids.includes(user.uid)||hashes.includes(hash))&&Boolean(String(env.VOICE_CUSTOMER_VOICE_IDS||'').trim());
  }
  async function actorVoices(env,actor){
   const catalog=await usableVoices(env);
   if(actor.admin)return catalog;
   const allowed=new Set(String(env.VOICE_CUSTOMER_VOICE_IDS||'').split(',').filter(validVoiceId));
-  return catalog.filter(v=>allowed.has(v.id)&&v.officialClone!==true);
+  return catalog.filter(v=>allowed.has(v.id)&&v.category==='premade'&&v.officialClone!==true);
  }
 
  async function wallet(t,uid){const w=await t.get('users/'+uid+'/aiWallet/main');if(!w||!Number.isSafeInteger(w.data?.balance)||w.data.balance<0||w.data.balance>100000000)fail('Carteira IA inválida.',423);return w;}
@@ -133,7 +135,7 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
   const json=(d,status=200)=>new Response(JSON.stringify(d),{status,headers:{...headers,'Content-Type':'application/json; charset=utf-8'}});
   const route=new URL(req.url).pathname;
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
-  if(route==='/voice/health'&&req.method==='GET')return json({status:'ok',voicePilot:env.VOICE_PILOT_ENABLED==='true',scope:'adm-only',stockWrites:env.ENABLE_WRITES==='true'});
+  if(route==='/voice/health'&&req.method==='GET')return json({status:'ok',voicePilot:env.VOICE_PILOT_ENABLED==='true',scope:env.VOICE_CUSTOMER_PILOT_ENABLED==='true'&&env.VOICE_CUSTOMER_COMMERCIAL_APPROVED==='true'?'customer-canary':'adm-only',stockWrites:env.ENABLE_WRITES==='true'});
   try{
    if(env.VOICE_PILOT_ENABLED!=='true'||env.ENABLE_WRITES!=='false')fail('Piloto não ativado.',423);
    if(route==='/voice/ready'&&req.method==='GET'){
@@ -152,7 +154,7 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
    let user;try{user=await verify(token.slice(7),env.FIREBASE_PROJECT_ID)}catch{fail('Sessão inválida.',401)}
    if(!user||!/^[A-Za-z0-9:_-]{1,128}$/.test(user.uid))fail('Sessao invalida.',401);
    const actor={admin:user.isAdmin===true&&user.email==='pixmcp@gmail.com'};
-   if(!actor.admin&&(!customerScope(env,user)||!['/voice/status','/voice/quote','/voice/generate'].includes(route)))fail('Homologacao exclusiva do ADM; acesso comercial ainda nao liberado.',403);
+   if(!actor.admin&&(!await customerScope(env,user)||!['/voice/status','/voice/quote','/voice/generate'].includes(route)))fail('Homologacao exclusiva do ADM; acesso comercial ainda nao liberado.',403);
    if(!actor.admin)await transaction(env,t=>profile(t,user.uid,actor));
    const cloneUpload=route==='/voice/admin/clone/create';
    const maxBytes=cloneUpload?12*1024*1024:16000;
