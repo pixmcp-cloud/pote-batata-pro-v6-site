@@ -10,7 +10,7 @@ for(const name of ["admin_console.js","admin_permissions.js","franchise_sync.js"
  const code=read(name);
  assert(code.includes('from "./firebase_app.mjs?v=init-20261120"'),name+" deve depender do inicializador");
  assert(!code.includes("getApp()"),name+" usa app sem inicialização");
- assert(builder.includes(name+"?v="+(name==="admin_console.js"?"adm-popup-20261121":name==="admin_permissions.js"?"ia-coin-neon-20261125-adm-saldo-carrinho":"firebase-order-v5-20261120")),"Cache desatualizado: "+name);
+ assert(builder.includes(name+"?v="+(name==="admin_console.js"?"adm-workspace-20261201":name==="admin_permissions.js"?"adm-workspace-20261201":"firebase-order-v5-20261120")),"Cache desatualizado: "+name);
 }
 for(const name of ["creative_studio.css","creative_studio.js","voice_ai.js"]){
  assert(builder.includes(name+"?v=voice-studio-20261126-favorites-pt"),"Cache desatualizado: "+name);

@@ -225,3 +225,58 @@ html.pote-admin-open{overflow:hidden}
 .pote-adm-financial-columns .expenses{background:#ed7f89}
 .pote-adm-financial-legend{font-size:11px;color:#adc5dc}
 @media(max-width:650px){.pote-adm-financial-panel{padding:10px}.pote-adm-financial-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* A08: account workspace with explicit navigation; one scroll container. */
+#poteAdmOverlay .pote-adm-shell{background:#0d1727;border-color:#31445b;border-radius:18px}
+#poteAdmOverlay .pote-adm-head{padding:16px 22px;background:#111e30}
+#poteAdmOverlay .pote-adm-head h2{letter-spacing:-.025em;font-size:24px}
+.pote-adm-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:10px 20px;background:#101c2e;border-bottom:1px solid #2b3c52}
+.pote-adm-nav button,#poteAdmBack{font:600 13px/1.25 system-ui;color:#c8d6e6;background:#1a293b;border:1px solid #40536b;border-radius:9px;min-height:44px;padding:8px;cursor:pointer}
+.pote-adm-nav button[aria-pressed="true"]{background:#dcb97b;color:#142133;border-color:#f0d29b}
+.pote-adm-nav button:disabled,#poteAdmBack:disabled{opacity:.45;cursor:not-allowed}
+#poteAdmGlobalStatus{padding:7px 20px;color:#bad9d1;font-size:12px;line-height:1.4;overflow-wrap:anywhere;min-height:0}
+#poteAdmGlobalStatus:empty{display:none}
+#poteAdmGlobalStatus.error{color:#ffb2aa}
+#poteAdmOverlay .pote-adm-scroll{padding:14px 20px 28px;overflow-y:auto;overflow-x:hidden}
+#poteAdmOverlay .pote-adm-columns{display:block;min-width:0}
+#poteAdmOverlay .pote-adm-scroll[data-view="accounts"] .pote-adm-editor,
+#poteAdmOverlay .pote-adm-scroll[data-view="accounts"] .pote-adm-history,
+#poteAdmOverlay .pote-adm-scroll[data-view="manage"] .pote-adm-stats,
+#poteAdmOverlay .pote-adm-scroll[data-view="manage"] .pote-adm-toolbar,
+#poteAdmOverlay .pote-adm-scroll[data-view="manage"] .pote-adm-list,
+#poteAdmOverlay .pote-adm-scroll[data-view="manage"] .pote-adm-history,
+#poteAdmOverlay .pote-adm-scroll[data-view="history"] .pote-adm-stats,
+#poteAdmOverlay .pote-adm-scroll[data-view="history"] .pote-adm-toolbar,
+#poteAdmOverlay .pote-adm-scroll[data-view="history"] .pote-adm-columns{display:none!important}
+#poteAdmOverlay .pote-adm-users{max-height:none;overflow:visible;overscroll-behavior:auto}
+#poteAdmOverlay .pote-adm-user{min-height:76px;border-radius:10px;background:#142439;flex-wrap:nowrap}
+#poteAdmOverlay .pote-adm-user.selected{border-color:#e8c98c;background:#253b53}
+#poteAdmOverlay .pote-adm-user-identity strong{white-space:normal;font-size:14px}
+#poteAdmOverlay .pote-adm-user-identity small{font-size:12px}
+#poteAdmOverlay .pote-adm-stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#poteAdmOverlay .pote-adm-stats>div{padding:10px;background:#14243a;box-shadow:none;border-radius:10px}
+#poteAdmOverlay .pote-adm-list,#poteAdmOverlay .pote-adm-editor,#poteAdmOverlay .pote-adm-audit{background:#111e30;box-shadow:none;border-radius:12px}
+.pote-adm-editor-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+#poteAdmOverlay .pote-adm-editor-head h3{margin:0}
+#poteAdmOverlay .pote-adm-selected{position:sticky;top:0;z-index:4;min-height:0;margin-bottom:12px;background:#1c3048;border-color:#d1b478;box-shadow:0 4px 15px #0005}
+#poteAdmOverlay .pote-adm-editor input,#poteAdmOverlay .pote-adm-editor select{max-width:100%;box-sizing:border-box}
+#poteAdmOverlay .pote-adm-editor input:not([type="checkbox"]),#poteAdmOverlay .pote-adm-editor select{min-height:44px}
+#poteAdmOverlay .pote-adm-countdown strong{white-space:normal;overflow-wrap:anywhere}
+#poteAdmOverlay .pote-adm-user:disabled{cursor:wait;opacity:.6}
+#poteAdmOverlay button:focus-visible{outline:2px solid #f3d29a;outline-offset:2px}
+@media(max-width:540px){
+ #poteAdmOverlay .pote-adm-shell{border-radius:0}
+ #poteAdmOverlay .pote-adm-head{padding:12px 14px}
+ #poteAdmOverlay .pote-adm-head h2{font-size:21px}
+ #poteAdmOverlay .pote-adm-head p{font-size:11px;line-height:1.4}
+ .pote-adm-nav{padding:8px 10px}
+ .pote-adm-nav button{font-size:12px}
+ #poteAdmGlobalStatus{padding:6px 12px}
+ #poteAdmOverlay .pote-adm-scroll{padding:10px 12px 24px}
+ #poteAdmOverlay .pote-adm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #poteAdmOverlay .pote-adm-user-plan{font-size:10px;padding:6px}
+ #poteAdmOverlay .pote-adm-toolbar input,#poteAdmOverlay .pote-adm-editor input:not([type="checkbox"]),#poteAdmOverlay .pote-adm-editor select{font-size:16px}
+}
+
+#poteAdmOverlay .pote-adm-scroll:not([data-view="history"]) #poteAdmBroadcast{display:none!important}
+#poteAdmOverlay .pote-adm-history .pote-adm-audit>div{max-height:none;overflow:visible}

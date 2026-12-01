@@ -36,6 +36,7 @@ const universes=root.querySelector("#poteAccessUniverses"),serviceGrid=root.quer
 selector.innerHTML=types.map(([id,label])=>'<option value="'+id+'">'+esc(label)+'</option>').join("");
 const voiceButton=root.querySelector('#poteVoicePermission');
 let user=null,saving=false;
+const notifyOperation=()=>window.dispatchEvent(new Event("pote:admin-operation"));
 const voiceAllowed=u=>!!u&&u.accessPolicy?.voiceAiEnabled!==false;
 const safeSet=v=>new Set(Array.isArray(v)?v.filter(x=>typeof x==="string"):[]);
 function paint(){
@@ -60,7 +61,8 @@ function paint(){
  else if(!saving)message.textContent="Selecione um cadeado para alterar o acesso desta conta.";
 }
 async function toggle(kind,key){
- if(saving||!user||user.uid===auth.currentUser?.uid)return;
+ if(saving||wBusy||window.POTE_ADMIN?.busy||!user||user.uid===auth.currentUser?.uid)return;
+ const targetUid=user.uid;
  const type=kind==="universe"?key:selector.value;
  if(type==="batataria"&&kind==="universe")return;
  const listKind=kind==="universe"?"blockedUniverses":"blockedServices";
@@ -68,13 +70,14 @@ async function toggle(kind,key){
  const next=safeSet(user.accessPolicy?.[listKind]);
  const willBlock=!next.has(value);
  if(willBlock&&!confirm("Bloquear "+value+" para "+(user.email||user.uid)+"? Os dados existentes serão preservados."))return;
- saving=true;paint();message.textContent="Atualizando permissão no Firebase...";
+ saving=true;paint();wButtons();notifyOperation();message.textContent="Atualizando permissão no Firebase...";
  try{
   const actor=auth.currentUser;
   if(!actor||actor.email?.trim().toLowerCase()!=="pixmcp@gmail.com")throw Error("Somente o ADM pode alterar permissões");
   const verified=await getIdTokenResult(actor,true);
   if(!verified.claims.email_verified||verified.signInProvider!=="google.com"||verified.claims.potebatataAdmin!==true)throw Error("Conta Google ou permissão administrativa não verificada");
-  const ref=doc(db,"users",user.uid),snapshot=await getDoc(ref);
+  if(auth.currentUser?.uid!==actor.uid||user?.uid!==targetUid)throw Error("Conta alterada");
+  const ref=doc(db,"users",targetUid),snapshot=await getDoc(ref);
   if(!snapshot.exists())throw Error("Conta não encontrada");
   if(snapshot.data().email?.toLowerCase()==="pixmcp@gmail.com")throw Error("ADM não pode ser bloqueado");
   const before=snapshot.data().accessPolicy||{};
@@ -90,17 +93,17 @@ async function toggle(kind,key){
   policy.blockedUniverses=policy.blockedUniverses.filter(x=>x!=="batataria");
   await updateDoc(ref,{[`accessPolicy.${listKind}`]:policy[listKind],
    updatedAt:serverTimestamp()});
-  user.accessPolicy=policy;message.textContent=(willBlock?"Bloqueado: ":"Liberado: ")+value+". Dados preservados.";
+  if(user?.uid===targetUid)user.accessPolicy=policy;message.textContent=(willBlock?"Bloqueado: ":"Liberado: ")+value+". Dados preservados.";
  }catch(error){message.textContent="Não foi possível alterar: "+(error.code||error.message)}
- finally{saving=false;paint()}
+ finally{saving=false;paint();wButtons();notifyOperation()}
 }
 universes?.addEventListener("click",event=>{const key=event.target.closest("[data-universe-toggle]")?.dataset.universeToggle;if(key)void toggle("universe",key)});
 serviceGrid?.addEventListener("click",event=>{const key=event.target.closest("[data-service-toggle]")?.dataset.serviceToggle;if(key)void toggle("service",key)});
 voiceButton?.addEventListener('click',async()=>{
- if(saving||!user)return;
+ if(saving||wBusy||window.POTE_ADMIN?.busy||!user)return;
  const uid=user.uid,actor=auth.currentUser,enable=!voiceAllowed(user);
  if(!actor||!confirm((enable?'Autorizar':'Bloquear')+' locução IA para '+(user.email||uid)+'?'))return;
- saving=true;paint();
+ saving=true;paint();wButtons();notifyOperation();
  try{
   const token=await getIdTokenResult(actor,true);
   if(actor.email?.toLowerCase()!=='pixmcp@gmail.com'||token.claims.email_verified!==true||token.signInProvider!=='google.com'||token.claims.potebatataAdmin!==true||auth.currentUser?.uid!==actor.uid)throw Error('Somente ADM verificado');
@@ -108,12 +111,12 @@ voiceButton?.addEventListener('click',async()=>{
   await updateDoc(ref,{'accessPolicy.voiceAiEnabled':enable,'accessPolicy.voiceAiChangedAt':serverTimestamp(),'accessPolicy.voiceAiChangedBy':actor.uid,updatedAt:serverTimestamp()});
   if(user?.uid===uid)user.accessPolicy={...user.accessPolicy,voiceAiEnabled:enable};
   message.textContent=enable?'Autorização concedida. A licença comercial e o servidor continuam obrigatórios.':'Autorização revogada.';
- }catch(e){message.textContent='Falha: '+(e.code||e.message)}finally{saving=false;paint()}
+ }catch(e){message.textContent='Falha: '+(e.code||e.message)}finally{saving=false;paint();wButtons();notifyOperation()}
 });
 selector?.addEventListener("change",paint);
 const wBalance=walletPanel.querySelector('#poteAiBalance'),wAmount=walletPanel.querySelector('#poteAiAmount'),wReason=walletPanel.querySelector('#poteAiReason'),wStatus=walletPanel.querySelector('#poteAiStatus'),wAdd=walletPanel.querySelector('#poteAiAdd'),wRemove=walletPanel.querySelector('#poteAiRemove');
 let wBusy=false,wReady=false,wSeq=0,pendingAdjust=null;
-function wButtons(){wAdd.disabled=wRemove.disabled=!user||wBusy||!wReady;}
+function wButtons(){wAdd.disabled=wRemove.disabled=!user||wBusy||saving||Boolean(window.POTE_ADMIN?.busy)||!wReady;}
 async function verifiedAdmin(){
  const actor=auth.currentUser;if(!actor||actor.email?.toLowerCase()!=='pixmcp@gmail.com')throw Error('Somente ADM');
  const token=await getIdTokenResult(actor,true);
@@ -154,18 +157,18 @@ async function loadWallet(){
  finally{if(seq===wSeq)wButtons();}
 }
 async function adjustWallet(sign){
- if(wBusy||!wReady||!user)return;
+ if(wBusy||saving||window.POTE_ADMIN?.busy||!wReady||!user)return;
  const uid=user.uid,amount=Number(wAmount.value),reason=wReason.value.trim()||(sign>0?'Crédito administrativo manual':'Retirada administrativa manual');
  if(!Number.isSafeInteger(amount)||amount<1||amount>1000000||reason.length<3||reason.length>180){wStatus.textContent='Informe uma quantidade inteira válida (1 a 1.000.000).';return;}
  if(!confirm((sign>0?'Adicionar ':'Remover ')+amount+' créditos IA para '+(user.email||uid)+'?'))return;
- wBusy=true;wButtons();const seq=wSeq;wStatus.textContent='Registrando ajuste...';
+ wBusy=true;wButtons();notifyOperation();const seq=wSeq;wStatus.textContent='Registrando ajuste...';
  try{
   const key=JSON.stringify([uid,sign,amount,reason]);
   if(pendingAdjust?.key!==key)pendingAdjust={key,eventId:crypto.randomUUID()};
   const next=await adjustWalletFor(uid,sign,amount,reason,pendingAdjust.eventId);pendingAdjust=null;
   if(seq===wSeq&&user?.uid===uid){wBalance.textContent=next.toLocaleString('pt-BR')+' créditos IA';wStatus.textContent='Ajuste registrado com sucesso.';wAmount.value='';wReason.value='';}
  }catch(e){if(seq===wSeq)wStatus.textContent='Não foi possível ajustar: '+(e.code||e.message);}
- finally{wBusy=false;wButtons();}
+ finally{wBusy=false;wButtons();notifyOperation();if(seq!==wSeq&&user)void loadWallet();}
 }
 wAdd.addEventListener('click',()=>adjustWallet(1));wRemove.addEventListener('click',()=>adjustWallet(-1));
-window.POTE_ADMIN_PERMISSIONS={addOwnWalletPackage,renderAccount(account){const changed=user?.uid!==account?.uid;user=account||null;paint();if(changed){wAmount.value='';wReason.value='';void loadWallet();}},get state(){return {selected:user?.uid,saving}}};
+window.POTE_ADMIN_PERMISSIONS={addOwnWalletPackage,refreshButtons:wButtons,renderAccount(account){const changed=user?.uid!==account?.uid;user=account||null;paint();wButtons();if(changed){wAmount.value='';wReason.value='';void loadWallet();}},get state(){return {selected:user?.uid,saving:saving||wBusy}}};

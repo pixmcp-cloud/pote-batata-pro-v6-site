@@ -13,12 +13,14 @@ const $=id=>document.getElementById(id);
 const markup=`<div id="poteAdmOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="poteAdmTitle">
   <section class="pote-adm-shell">
    <header class="pote-adm-head"><div><small>CONTROLE EXCLUSIVO • CONTA MESTRE</small><h2 id="poteAdmTitle">Central Administrativa</h2><p>Cadastros Google, moderação de nomes, licenças e histórico de alterações.</p></div><button id="poteAdmClose" aria-label="Fechar administração" type="button">✕</button></header>
-   <div class="pote-adm-scroll">
+   <nav class="pote-adm-nav" aria-label="Central administrativa"><button type="button" data-adm-view="accounts" aria-pressed="true">Contas</button><button type="button" data-adm-view="manage" aria-pressed="false">Gerenciar conta</button><button type="button" data-adm-view="history" aria-pressed="false">Histórico e avisos</button></nav>
+   <div id="poteAdmGlobalStatus" role="status" aria-live="polite"></div>
+   <div class="pote-adm-scroll" data-view="accounts">
     <div class="pote-adm-stats" id="poteAdmStats" aria-live="polite"></div>
     <div class="pote-adm-toolbar"><input id="poteAdmSearch" type="search" placeholder="Buscar por e-mail, nome ou UID..." aria-label="Buscar usuários"><select id="poteAdmFilter" aria-label="Filtrar por plano"><option value="all">Todos os cadastros</option><option value="free">Somente FREE</option><option value="trial">Testes ativos</option><option value="pro">PRO ativos</option><option value="lifetime">Vitalícios</option><option value="franchise">Franquias</option><option value="expired">Vencidos</option></select><button id="poteAdmReload" type="button">Atualizar lista</button></div>
     <div class="pote-adm-columns">
      <section class="pote-adm-list"><div class="pote-adm-section-head"><h3>Contas cadastradas</h3><span id="poteAdmFound"></span></div><div id="poteAdmUsers" class="pote-adm-users" role="listbox" aria-label="Selecione uma conta"></div></section>
-     <section class="pote-adm-editor"><h3>Promover ou renovar</h3><div id="poteAdmSelected" class="pote-adm-selected">Selecione uma conta na lista.</div>
+     <section class="pote-adm-editor"><div class="pote-adm-editor-head"><h3>Gerenciar conta</h3><button type="button" id="poteAdmBack">Trocar conta</button></div><div id="poteAdmSelected" class="pote-adm-selected">Selecione uma conta na lista.</div>
       <section class="pote-adm-moderation" aria-labelledby="poteAdmModerationTitle">
        <h4 id="poteAdmModerationTitle">Moderação do nome público</h4>
        <p>O ADM pode corrigir o nome exibido no PDV de qualquer conta. Isso não altera o nome Google nem o e-mail.</p>
@@ -79,9 +81,9 @@ const markup=`<div id="poteAdmOverlay" hidden role="dialog" aria-modal="true" ar
       <div id="poteAdmFeedback" role="status" aria-live="polite"></div>
      </section>
     </div>
-    <section class="pote-adm-audit"><div class="pote-adm-section-head"><h3>Histórico de nomes moderados</h3><button id="poteAdmProfileAuditReload" type="button">Recarregar</button></div><div id="poteAdmProfileAudit"></div></section>
+    <div class="pote-adm-history"><section class="pote-adm-audit"><div class="pote-adm-section-head"><h3>Histórico de nomes moderados</h3><button id="poteAdmProfileAuditReload" type="button">Recarregar</button></div><div id="poteAdmProfileAudit"></div></section>
     <section class="pote-adm-audit"><div class="pote-adm-section-head"><h3>Histórico de franquias</h3><button id="poteAdmFranchiseAuditReload" type="button">Recarregar</button></div><div id="poteAdmFranchiseAudit"></div></section>
-    <section class="pote-adm-audit"><div class="pote-adm-section-head"><h3>Histórico de alterações</h3><button id="poteAdmAuditReload" type="button">Recarregar</button></div><div id="poteAdmAudit"></div></section>
+    <section class="pote-adm-audit"><div class="pote-adm-section-head"><h3>Histórico de alterações</h3><button id="poteAdmAuditReload" type="button">Recarregar</button></div><div id="poteAdmAudit"></div></section></div>
    </div>
   </section>
   <div id="poteAdmActionPopup" class="pote-adm-action-popup" hidden role="alertdialog" aria-modal="true" aria-labelledby="poteAdmActionTitle" aria-describedby="poteAdmActionMessage">
@@ -100,6 +102,28 @@ let entries=[],selection=null,busy=false,loading=false,clockTimer=null,previousC
 let moderationSelectionUid=null;
 let financialDays=7,financialUid=null,financialVersion=0,financialRecords=null;
 const current=()=>entries.find(x=>x.uid===selection);
+const scroll=overlay.querySelector(".pote-adm-scroll");
+const locked=()=>busy||loading||Boolean(window.POTE_ADMIN_PERMISSIONS?.state?.saving);
+function refreshNav(){
+ const lock=locked();
+ $("poteAdmSearch").disabled=$("poteAdmFilter").disabled=$("poteAdmReload").disabled=lock;
+ overlay.querySelectorAll("[data-adm-view]").forEach(b=>{b.disabled=lock||(b.dataset.admView==="manage"&&!current());});
+ $("poteAdmBack").disabled=lock;
+ $("poteAdmClose").disabled=lock;
+ window.POTE_ADMIN_PERMISSIONS?.refreshButtons?.();
+ $("poteAdmUsers").querySelectorAll("[data-uid]").forEach(b=>{b.disabled=lock;});
+}
+function setView(view){
+ if(!["accounts","manage","history"].includes(view)||locked())return;
+ if(view==="manage"&&!current())view="accounts";
+ scroll.dataset.view=view;
+ overlay.querySelectorAll("[data-adm-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.admView===view)));
+ scroll.scrollTop=0;refreshNav();
+}
+overlay.querySelectorAll("[data-adm-view]").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.admView)));
+$("poteAdmBack").addEventListener("click",()=>setView("accounts"));
+window.addEventListener("pote:admin-operation",refreshNav);
+
 const expires=v=>{if(!v)return "Sem vencimento";return dateBR(v)};
 function selectionReady(){
  const user=current(),allowed=!!user&&user.uid!==auth.currentUser?.uid;
@@ -124,6 +148,7 @@ function selectionReady(){
  preview();
  refreshCountdown();
  window.POTE_ADMIN_PERMISSIONS?.renderAccount?.(user);
+ refreshNav();
 }
 function resetPaymentForm(){
  $("poteAdmPaymentMode").value="pix_manual";
@@ -219,6 +244,8 @@ function showActionPopup(message,isError=false){
 }
 function status(msg,isError=false,showPopup=false){
  $("poteAdmFeedback").textContent=msg;
+ const globalStatus=$("poteAdmGlobalStatus");
+ if(globalStatus){globalStatus.textContent=msg;globalStatus.classList.toggle("error",isError);}
  $("poteAdmFeedback").classList.toggle("error",isError);
  if(showPopup)showActionPopup(msg,isError);
 }
@@ -231,7 +258,7 @@ async function assertAdmin(){
 }
 function setBusy(v){busy=v;selectionReady();$("poteAdmReload").disabled=v;$("poteAdmAuditReload").disabled=v;$("poteAdmFranchiseAuditReload").disabled=v;$("poteAdmProfileAuditReload").disabled=v;}
 async function loadUsers(){
- if(loading)return;loading=true;status("Consultando cadastros...");$("poteAdmUsers").innerHTML='<p class="pote-adm-empty">Carregando contas do Firestore...</p>';
+ if(loading||window.POTE_ADMIN_PERMISSIONS?.state?.saving)return;loading=true;refreshNav();status("Consultando cadastros...");$("poteAdmUsers").innerHTML='<p class="pote-adm-empty">Carregando contas do Firestore...</p>';
  try{
   const actor=await assertAdmin();
   const records=await getDocs(collection(db,"users"));
@@ -240,7 +267,7 @@ async function loadUsers(){
   if(selection&&!entries.some(x=>x.uid===selection))selection=null;
   render();status("Lista atualizada. Exibindo cadastros que já acessaram o Firebase.");
  }catch(e){entries=[];selection=null;render();status("Falha ao consultar usuários: "+(e.code||e.message),true)}
- finally{loading=false}
+ finally{loading=false;refreshNav();if(!current()&&scroll.dataset.view==="manage")setView("accounts");}
 }
 async function loadAudit(){
  $("poteAdmAudit").textContent="Carregando histórico...";
@@ -283,7 +310,7 @@ function validModeratedName(value){
 }
 async function changeProfileModeration(){
  const selected=current();
- if(!selected||busy)return;
+ if(!selected||locked())return;
  const uid=selected.uid,name=validModeratedName($("poteAdmModerationName").value);
  const locked=Boolean($("poteAdmNameLocked").checked),reason=$("poteAdmModerationReason").value;
  if(!["nome_improprio","correcao","solicitacao","seguranca"].includes(reason))throw Error("Motivo de moderação inválido");
@@ -324,7 +351,7 @@ async function changeProfileModeration(){
 }
 async function changeLicense(revoke=false){
  const u=current();if(!u||u.uid===auth.currentUser?.uid)return;
- if(busy)return;
+ if(locked())return;
  const term=revoke?"free":$("poteAdmTerm").value;
  const option=LICENSE_TERMS.find(x=>x.id===term);
  if(!revoke&&!option){status("Escolha um prazo válido.",true,true);return}
@@ -385,7 +412,7 @@ async function loadFranchiseAudit(){
 }
 async function changeFranchise(enable){
  const selected=current(),actorId=auth.currentUser?.uid;
- if(!selected||!actorId||selected.uid===actorId||busy)return;
+ if(!selected||!actorId||selected.uid===actorId||locked())return;
  const active=selected.franchise?.status==="active"&&selected.franchise?.brandId==="potebatata";
  if(enable===active){status(enable?"Esta conta já é franquia.":"Esta conta não tem franquia ativa.",true,true);return}
  const name=selected.email||selected.uid;
@@ -509,6 +536,7 @@ async function open(){
  closeFranchiseFinance();
  try{await assertAdmin()}catch(e){alert(e.message);return}
  overlay.hidden=false;
+ setView("accounts");
  document.documentElement.classList.add("pote-admin-open");
  $("poteAdmSearch").value="";
  $("poteAdmFilter").value="all";
@@ -517,7 +545,8 @@ async function open(){
  clockTimer=setInterval(()=>{if(!overlay.hidden)refreshCountdown()},1000);
  refreshCountdown();
 }
-function close(){
+function close(force=false){
+ if(force!==true&&locked())return;
  hideActionPopup(false);
  closeFranchiseFinance();
  overlay.hidden=true;
@@ -550,7 +579,7 @@ $("poteAdmModerationSave").addEventListener("click",()=>changeProfileModeration(
 $("poteAdmFranchiseActivate").addEventListener("click",()=>changeFranchise(true));
 $("poteAdmFranchiseRevoke").addEventListener("click",()=>changeFranchise(false));
 $("poteAdmUsers").addEventListener("click",e=>{
- const target=e.target.closest("[data-uid]");if(!target)return;selection=target.dataset.uid;resetPaymentForm();closeFranchiseFinance();render();
+ const target=e.target.closest("[data-uid]");if(!target||locked())return;selection=target.dataset.uid;resetPaymentForm();closeFranchiseFinance();render();setView("manage");
 });
 $("poteAdmSearch").addEventListener("input",render);
 $("poteAdmFilter").addEventListener("change",render);
@@ -562,5 +591,5 @@ $("poteAdmPaymentMode").addEventListener("change",()=>{
 });
 $("poteAdmGrant").addEventListener("click",()=>changeLicense(false));
 $("poteAdmRevoke").addEventListener("click",()=>changeLicense(true));
-window.addEventListener("pote:user-logout",()=>{close();entries=[];selection=null;moderationSelectionUid=null;});
-window.POTE_ADMIN={open};
+window.addEventListener("pote:user-logout",()=>{close(true);entries=[];selection=null;moderationSelectionUid=null;window.POTE_ADMIN_PERMISSIONS?.renderAccount?.(null);});
+window.POTE_ADMIN={open,get busy(){return busy||loading}};
