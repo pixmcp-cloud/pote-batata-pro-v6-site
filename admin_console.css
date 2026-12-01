@@ -280,3 +280,6 @@ html.pote-admin-open{overflow:hidden}
 
 #poteAdmOverlay .pote-adm-scroll:not([data-view="history"]) #poteAdmBroadcast{display:none!important}
 #poteAdmOverlay .pote-adm-history .pote-adm-audit>div{max-height:none;overflow:visible}
+
+/* Compact landscape: identity stays in the page, not on top of permission buttons. */
+@media(max-height:500px){#poteAdmOverlay .pote-adm-selected{position:static}#poteAdmOverlay .pote-adm-head{padding:8px 14px}.pote-adm-nav{padding:5px 10px}#poteAdmOverlay .pote-adm-scroll{scroll-padding:12px}}

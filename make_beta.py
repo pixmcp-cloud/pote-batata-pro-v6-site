@@ -102,7 +102,7 @@ HEAD_ASSETS = (
     '<link rel="stylesheet" href="./visual_refresh.css?v=glass-icons-20261116">'
     '<link rel="stylesheet" href="./floating_menu.css?v=menu-20261115-profile">'
     '<link rel="stylesheet" href="./image_responsive.css?v=square-recipe-20261116">'
-    '<link rel="stylesheet" href="./admin_console.css?v=adm-workspace-20261201">'
+    '<link rel="stylesheet" href="./admin_console.css?v=adm-workspace-20261201-franchise-grants-20261201">'
     '<link rel="stylesheet" href="./gallery.css?v=galeria-42h">'
     '<link rel="stylesheet" href="./business_setup.css?v=business-universes-20261115-free-lock-1-v6-layout-20261125-nucleobit">'
     '<link rel="stylesheet" href="./stock_ui.css?v=stock-clear-20261115">'
@@ -383,7 +383,7 @@ BODY_ASSETS = (
     '<link rel="stylesheet" href="./premium_motion.css?v=premium-motion-20261117">'
     '<script defer src="./premium_motion.js?v=premium-motion-20261117"></script>'
     '<link rel="stylesheet" href="./creative_studio.css?v=voice-commercial-canary-20261201">'
-    '<script src="./creative_studio.js?v=voice-studio-20261126-favorites-pt-nucleobit-nb-20261201"></script>'
+    '<script src="./creative_studio.js?v=voice-studio-20261126-favorites-pt-nucleobit-nb-20261201-franchise-grants-20261201"></script>'
     '<script src="./creative_prompt.js?v=prompt-v5-20261117"></script>'
     '<script type="module" src="./voice_ai.js?v=voice-commercial-canary-20261201-franchise-grants-20261201"></script>'
 )
