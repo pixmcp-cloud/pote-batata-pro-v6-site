@@ -7,8 +7,8 @@ const request=(route,body={},token='admin')=>new Request('https://example.com/vo
 function setup({failAudio=false,verifyClone=false,customer=false,preflightQuota=false}={}){
  const docs=new Map([[root,{email:'pixmcp@gmail.com'}],[wp,{balance:10}]]);if(customer){docs.set('users/customer-test',{email:'other@example.org',license:{status:'active',kind:'pro',term:'month1',expiresAt:'2099-01-01T00:00:00Z'}});docs.set('users/customer-test/aiWallet/main',{balance:200});}let audioCalls=0,cloneCalls=0,subscriptionCalls=0;
  let tail=Promise.resolve();
- const repo=()=>({async transaction(){let release;const previous=tail;tail=new Promise(r=>release=r);await previous;let closed=false;const end=()=>{if(!closed){closed=true;release();}};return {async get(path){return docs.has(path)?{data:structuredClone(docs.get(path)),updateTime:'v'}:null},async commit(writes){for(const w of writes){if(w.precondition.exists===false&&docs.has(w.path))throw Error('exists');}for(const w of writes)docs.set(w.path,structuredClone(w.data));end();},async rollback(){end();}}}});
- const providerFetch=async(url,opts)=>{assert.equal(opts.redirect,'manual','Cloudflare Workers requires manual redirects');if(url.includes('/subscription')){subscriptionCalls++;return Response.json({tier:'starter',character_limit:40000,character_count:preflightQuota&&subscriptionCalls===3?40000:0,max_credit_limit_extension:0,can_use_instant_voice_cloning:true});}if(url.includes('/voices?'))return Response.json({voices:[{voice_id:voiceId,category:'premade',name:'Darian'},{voice_id:'invalid/id',name:'Malformed'}]});if(url.endsWith('/v1/voices/add')){cloneCalls++;assert.equal(opts.method,'POST');assert.equal(opts.body.get('name'),'Locutor oficial');return Response.json({voice_id:'new-clone',requires_verification:verifyClone});}if(url.includes('/text-to-speech/')){audioCalls++;assert.equal(opts.method,'POST');if(url.includes('mp3_44100_64')){const body=JSON.parse(opts.body);assert.ok(PREVIEW_PHRASES.includes(body.text));assert.equal(body.language_code,'pt');}return failAudio?new Response('',{status:500}):new Response(new Uint8Array([73,68,51]),{headers:{'content-type':'audio/mpeg'}});}throw Error('unknown route');};
+ const repo=()=>({async transaction(){let release;const previous=tail;tail=new Promise(r=>release=r);await previous;let closed=false;const end=()=>{if(!closed){closed=true;release();}};return {async get(path){return docs.has(path)?{data:structuredClone(docs.get(path)),updateTime:'v'}:null},async activeFranchiseIds(){return [...docs.entries()].filter(([p,v])=>/^users\/[^/]+$/.test(p)&&v.franchise?.status==='active'&&v.franchise.brandId==='potebatata').map(([p])=>p.split('/')[1])},async commit(writes){for(const w of writes){if(w.precondition.exists===false&&docs.has(w.path))throw Error('exists');}for(const w of writes)docs.set(w.path,structuredClone(w.data));end();},async rollback(){end();}}}});
+ const providerFetch=async(url,opts)=>{assert.equal(opts.redirect,'manual','Cloudflare Workers requires manual redirects');if(url.includes('/subscription')){subscriptionCalls++;return Response.json({tier:'starter',character_limit:40000,next_character_count_reset_unix:1800000000,character_count:preflightQuota&&subscriptionCalls===3?40000:0,max_credit_limit_extension:0,can_use_instant_voice_cloning:true});}if(url.includes('/voices?'))return Response.json({voices:[{voice_id:voiceId,category:'premade',name:'Darian'},{voice_id:'invalid/id',name:'Malformed'}]});if(url.endsWith('/v1/voices/add')){cloneCalls++;assert.equal(opts.method,'POST');assert.equal(opts.body.get('name'),'Locutor oficial');return Response.json({voice_id:'new-clone',requires_verification:verifyClone});}if(url.includes('/text-to-speech/')){audioCalls++;assert.equal(opts.method,'POST');if(url.includes('mp3_44100_64')){const body=JSON.parse(opts.body);assert.ok(PREVIEW_PHRASES.includes(body.text));assert.equal(body.language_code,'pt');}return failAudio?new Response('',{status:500}):new Response(new Uint8Array([73,68,51]),{headers:{'content-type':'audio/mpeg'}});}throw Error('unknown route');};
  const handler=createVoicePilot({verify:async token=>({uid:token==='admin'?uid:'customer-test',email:token==='admin'?'pixmcp@gmail.com':'other@example.org',isAdmin:token==='admin'}),repo,providerFetch,uuid:()=>id,clock:()=>10000});
  return {docs,handler,calls:()=>audioCalls,cloneCalls:()=>cloneCalls};
 }
@@ -119,4 +119,20 @@ test('hash allowlist accepts only exact Firebase UID, never raw clones',async()=
  assert.equal((await handler(request('status',{},'customer'),envQA)).status,200);
  assert.equal((await handler(request('status',{},'customer'),{...envQA,VOICE_CUSTOMER_UID_HASHES:'0'.repeat(64)})).status,403);
  assert.equal(calls(),0);
+});
+
+test('franchise has explicit enable gate, equal share and atomic wallet/quota reservation',async()=>{
+ const {docs,handler,calls}=setup({customer:true});
+ const p='users/customer-test',wp=p+'/aiWallet/main',g='voiceAiFranchiseQuota/1800000000',m=g+'/members/customer-test';
+ docs.set(p,{email:'other@example.org',franchise:{status:'active',brandId:'potebatata'}});
+ docs.set('users/franchise-other',{franchise:{status:'active',brandId:'potebatata'},accessPolicy:{voiceAiEnabled:false}});
+ const flags={...env,VOICE_CUSTOMER_PILOT_ENABLED:'true',VOICE_CUSTOMER_COMMERCIAL_APPROVED:'true',VOICE_CUSTOMER_UIDS:'customer-test',VOICE_CUSTOMER_VOICE_IDS:voiceId};
+ assert.equal((await handler(request('status',{},'customer'),flags)).status,403);
+ flags.VOICE_FRANCHISE_ENABLED='true';
+ const st=await handler(request('status',{},'customer'),flags);assert.equal(st.status,200);
+ assert.deepEqual((await st.json()).franchiseAllocation,{count:2,share:4000,used:0,remaining:4000});
+ const q=await handler(request('quote',{voiceId,text:'Teste',seconds:15},'customer'),flags);assert.equal(q.status,200);
+ assert.equal((await handler(request('generate',{quoteId:id},'customer'),flags)).status,200);
+ assert.equal(docs.get(wp).balance,199);assert.equal(docs.get(g).used,5);assert.equal(docs.get(m).used,5);
+ assert.equal((await handler(request('generate',{quoteId:id},'customer'),flags)).status,409);assert.equal(calls(),1);
 });

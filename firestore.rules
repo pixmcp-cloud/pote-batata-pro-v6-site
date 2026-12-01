@@ -103,15 +103,18 @@ service cloud.firestore {
     }
     function canEditOperationalRecord(userId, record) {
       let profile = get(/databases/$(database)/documents/users/$(userId)).data;
-      return isAdmin() || !profile.keys().hasAny(['accessPolicy']) ||
-        (
+      return isAdmin() || (
+        (!(profile.keys().hasAny(['franchise']) && profile.franchise.status == 'active' && profile.franchise.brandId == 'potebatata')
+          || record.universe == 'batataria'
+          || (profile.keys().hasAny(['accessPolicy']) && profile.accessPolicy.get('franchiseAllowedUniverses', []).hasAny([record.universe])))
+        && (!profile.keys().hasAny(['accessPolicy']) || (
           (!profile.accessPolicy.keys().hasAny(['blockedUniverses']) ||
             !profile.accessPolicy.blockedUniverses.hasAny([record.universe]))
           && (!profile.accessPolicy.keys().hasAny(['blockedServices']) ||
             !profile.accessPolicy.blockedServices.hasAny([
               record.universe + ':' + recordService(record.group)
             ]))
-        );
+        )));
     }
     // F02/F20: impedir saldos físicos negativos ou não numéricos diretamente no SDK.
     // A conferência transacional de consumo e reserva continua sendo requisito separado.

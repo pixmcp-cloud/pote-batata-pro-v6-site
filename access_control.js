@@ -32,7 +32,7 @@ function requiresChoice(){const auth=window.POTE_AUTH;if(!auth?.uid||admin()||au
 function allowsUniverse(type){
  if(!universeIds.includes(type))return false;
  if(admin())return true;
- if(window.POTE_AUTH?.franchiseActive)return type==="batataria";
+ if(window.POTE_AUTH?.franchiseActive)return type==="batataria"||(cleanList(policy().franchiseAllowedUniverses).includes(type)&&!cleanList(policy().blockedUniverses).includes(type));
  if(cleanList(policy().blockedUniverses).includes(type))return false;
  if(window.POTE_AUTH?.proActive)return true;
  const chosen=freeChoice();return FREE_TYPES.includes(type)&&(!chosen||chosen===type);

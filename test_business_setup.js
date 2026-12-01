@@ -89,6 +89,24 @@ assert.equal(franchise.state.data.businessType,"","Franquia não pode trocar par
 franchise.window.POTE_BUSINESS.choose("batataria");
 assert.equal(franchise.state.data.businessType,"batataria");
 assert.equal(franchise.state.data.recipes.length,0,"As fichas oficiais devem vir do catálogo privado, não de uma importação genérica");
+franchise.state.data.orders.push({id:"franchise-batata",total:30});
+franchise.window.POTE_AUTH.proActive=true;
+franchise.window.POTE_AUTH.accessPolicy={franchiseAllowedUniverses:["pizzaria"]};
+franchise.window.POTE_BUSINESS.choose("pizzaria");
+assert.equal(franchise.state.data.businessType,"pizzaria");
+assert.equal(franchise.state.data.recipes.length,30);
+assert.equal(franchise.state.data.orders.length,0);
+assert.equal(franchise.state.data.businessUniverses.batataria.orders[0].id,"franchise-batata");
+franchise.window.POTE_BUSINESS.choose("pastelaria");
+assert.equal(franchise.state.data.businessType,"pizzaria");
+franchise.window.POTE_AUTH.accessPolicy.franchiseAllowedUniverses.push("pastelaria");
+franchise.window.POTE_BUSINESS.choose("pastelaria");
+assert.equal(franchise.state.data.recipes.length,50);
+franchise.window.POTE_AUTH.accessPolicy.blockedUniverses=["pastelaria"];
+assert.equal(franchise.window.POTE_ACCESS.allowsUniverse("pastelaria"),false);
+franchise.window.POTE_BUSINESS.choose("batataria");
+assert.equal(franchise.state.data.orders[0].id,"franchise-batata");
+
 const admin=setup("admin");
 admin.state.data.brand={name:"POTÊ BATATA",subtitle:"BATATA RECHEADA NO POTE",logoUrl:"./assets/pote-logo-original.jpg"};
 admin.state.data.recipes=[{id:"r01",name:"Receita original",imageUrl:"./assets/recipes/r01.webp"}];

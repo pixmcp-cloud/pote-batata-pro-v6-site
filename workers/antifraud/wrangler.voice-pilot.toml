@@ -14,3 +14,5 @@ VOICE_PILOT_ENABLED = "true"
 # Customer canary stays closed until commercial approval and authorized UID/voice lists.
 VOICE_CUSTOMER_PILOT_ENABLED = "false"
 VOICE_CUSTOMER_COMMERCIAL_APPROVED = "false"
+
+VOICE_FRANCHISE_ENABLED = "false"
