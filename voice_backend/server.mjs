@@ -29,7 +29,10 @@ const wallet=uid=>db.doc('users/'+uid+'/aiWallet/main');
 const account=uid=>db.doc('users/'+uid);
 const order=(uid,id)=>db.doc('users/'+uid+'/voiceAiOrders/'+id);
 function fail(message,status=400){throw Object.assign(Error(message),{status});}
+// Legacy Node process is read-only until it participates in the shared coordinator.
+function requireSharedDispatch(){fail('Servidor legado: geração e clonagem indisponíveis; utilize o coordenador oficial.',503);}
 async function provider(path,body){
+ if(body!==undefined)requireSharedDispatch();
  if(!key||!cfg.commercialApproved)fail('Serviço comercial indisponível.',423);
  const res=await fetch('https://api.elevenlabs.io'+path,{
   method:body?'POST':'GET',headers:{'xi-api-key':key,...(body?{'Content-Type':'application/json'}:{})},
@@ -87,6 +90,7 @@ async function voiceUsable(id,tx=null){
 }
 async function validateVoice(id,tx=null){if(!await voiceUsable(id,tx))fail('Voz não autorizada.',403);return id;}
 async function createClone(uid,data){
+ requireSharedDispatch();
  const s=await subscription();if(!cloneEnabled(cfg,s))fail('Clonagem ainda não homologada para o plano.',423);
  const x=validateClone(data),ref=cloneJobs.doc(x.requestId);
  const old=await db.runTransaction(async tx=>{
@@ -124,6 +128,7 @@ async function setClonePublication(uid,data){
  return {ok:true};
 }
 async function generate(uid,id,res,admin=false){
+ requireSharedDispatch();
  if(typeof id!=='string'||!/^[0-9a-f-]{36}$/.test(id))fail('Cotação inválida.');
  const s=await subscription(),ref=order(uid,id);
  const q=await db.runTransaction(async tx=>{
@@ -214,6 +219,7 @@ const server=createServer(async(req,res)=>{
    return send(res,200,{authorized:true,commercialReady:true,balance:await balance(uid),franchiseAllocation:franchiseAllocationView,modelAccess:{elevenV4:voiceV4Enabled&&(admin||isFranchise(profile)),adminUnlimited:admin,franchise:isFranchise(profile),v4MaxSeconds:admin?null:30,v4MaxChars:admin?100000:300},voices:visible});
   }
   if(req.url==='/quote'){
+   requireSharedDispatch();
    const s=await subscription();
    const profile=(await account(uid).get()).data();
    if(!authorized(profile,Date.now(),admin))fail('Locução bloqueada pelo ADM.',403);
