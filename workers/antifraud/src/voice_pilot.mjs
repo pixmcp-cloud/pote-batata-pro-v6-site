@@ -114,8 +114,11 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
    await profile(t,uid,actor);
    for(const path of [previewPath(id),'voicePortuguesePreviews/pt-v1-'+id]){
     const d=(await t.get(path))?.data;
-    if(d?.state==='ready'&&d.language==='pt'&&typeof d.phrase==='string'&&d.phrase.length<=250){
-     const bytes=decodePreview(d.audio);encodePreview(bytes);return {bytes,phrase:d.phrase};
+    if(d?.state==='ready'&&d.language==='pt'&&(d.voiceId===undefined||d.voiceId===id)){
+     const legacy=path==='voicePortuguesePreviews/pt-v1-'+id;
+     const phrase=typeof d.phrase==='string'&&d.phrase.length<=250?d.phrase:legacy?'Amostra em portugues previamente gravada.':null;
+     if(phrase===null)continue;
+     const bytes=decodePreview(d.audio);encodePreview(bytes);return {bytes,phrase};
     }
    }
    fail('Amostra em portugues ainda nao disponivel. Nenhum credito consumido.',404);

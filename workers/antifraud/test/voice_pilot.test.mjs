@@ -159,8 +159,8 @@ test('customer cached Portuguese preview reads v1/v2 without synthesis or debit'
  const r=(body)=>request('preview/cached',body,'customer');
  assert.equal((await handler(r({voiceId}),f)).status,404);
  const record={state:'ready',language:'pt',phrase:'Ola, teste',audio:'SUQz'};
- docs.set('voicePortuguesePreviews/pt-v1-'+voiceId,record);
- let a=await handler(r({voiceId}),f);assert.equal(a.status,200);assert.equal(decodeURIComponent(a.headers.get('X-Voice-Preview-Text')),record.phrase);
+ docs.set('voicePortuguesePreviews/pt-v1-'+voiceId,{...record,phrase:undefined,voiceId});
+ let a=await handler(r({voiceId}),f);assert.equal(a.status,200);assert.equal(decodeURIComponent(a.headers.get('X-Voice-Preview-Text')),'Amostra em portugues previamente gravada.');
  assert.deepEqual([...new Uint8Array(await a.arrayBuffer())],[73,68,51]);
  docs.set(previewPath(voiceId),{...record,phrase:'Nova previa'});
  a=await handler(r({voiceId}),f);assert.equal(decodeURIComponent(a.headers.get('X-Voice-Preview-Text')),'Nova previa');

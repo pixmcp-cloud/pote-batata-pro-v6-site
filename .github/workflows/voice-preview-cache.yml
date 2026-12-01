@@ -1,4 +1,4 @@
-name: Voice Studio - restore existing Portuguese preview cache
+name: Voice Studio - restore both Portuguese preview formats
 on:
   push:
     branches: [qa/franchise-access-voice-20261201]
