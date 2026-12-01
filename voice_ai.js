@@ -118,13 +118,23 @@ function renderSelectedVoice(){
  $('pvVoiceDescription').textContent=selected?.description||'';
  const ready=!!selected&&authorizedVoiceIds.has(selected.id);
  $('pvVoiceAvailability').textContent=ready?'Liberada pelo servidor':'Referência oficial · disponibilidade comercial ainda não confirmada';
- $('pvPreviewPt').disabled=!ready||previewBusy;renderVoiceList();
+ const admin=cloneAdmin(),sampleUrl=voicePreviewUrl(selected?.previewUrl);
+ $('pvPreviewPt').textContent=admin?'Ouvir prévia em português':'Ouvir amostra original';
+ if(!admin){$('pvPreviewText').textContent=sampleUrl?'Amostra original da ElevenLabs; o idioma pode variar. A locução gerada usa o idioma escolhido.':'Amostra original indisponível para esta voz.';
+ $('pvPreviewStatus').textContent='Sem consumo de IA COIN ou créditos de geração.';}
+ $('pvPreviewPt').disabled=!ready||previewBusy||(!admin&&!sampleUrl);renderVoiceList();
 }
 $('pvPreviewPt').onclick=async()=>{
  if(previewBusy||!permitted()||!voiceConsole.open)return;
  const id=$('csVoiceSelect').value,actor=auth.currentUser?.uid,seq=previewSequence;
  if(!authorizedVoiceIds.has(id))return;
  const sample=$('pvVoiceSample'),status=$('pvPreviewStatus');
+ if(!cloneAdmin()){
+  const original=voicePreviewUrl(displayedVoices.find(v=>v.id===id)?.previewUrl);
+  if(!original){status.textContent='Amostra original indisponível.';return;}
+  sample.src=original;sample.hidden=false;status.textContent='Amostra original · sem consumo de IA COIN.';
+  void sample.play().catch(()=>{if(seq===previewSequence)status.textContent='Use o player para reproduzir a amostra.';});return;
+ }
  if(previewObjectUrl&&!sample.hidden){void sample.play().catch(()=>{});return;}
  previewBusy=true;$('pvPreviewPt').disabled=true;status.textContent='Preparando ou recuperando demonstração em português…';
  try{
