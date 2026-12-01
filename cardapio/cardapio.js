@@ -460,6 +460,7 @@ window.addEventListener("storage",event=>{
 });
 async function loadPublicMenu(slug){
   if(!validSlug(slug)){
+    document.querySelector(".store-status").textContent="Loja indisponível";
     $("emptyState").textContent="Endereço de loja inválido.";
     $("emptyState").hidden=false;
     return;
@@ -501,9 +502,30 @@ async function loadPublicMenu(slug){
     categories();renderMenu();renderCart();
   }catch(error){
     console.warn("Cardápio público indisponível",error.code||error.message||error);
+    document.querySelector(".store-status").textContent="Loja indisponível";
     $("emptyState").textContent="Este cardápio não está disponível no momento. Solicite o endereço atualizado à loja.";
     $("emptyState").hidden=false;
   }
 }
+// The static page stays neutral while a public shop is loading or unavailable.
+function applyMenuIdentityPreview(){
+ const demo=requestedSlug===null;
+ const set=(sel,value)=>{const node=document.querySelector(sel);if(node)node.textContent=value;};
+ const logo=document.querySelector(".brand-mark img");
+ if(demo){
+  document.title="Potê Batata • Cardápio Digital (Prévia)";
+  set(".brand-text strong","POTÊ BATATA");set(".brand-text small","BATATA RECHEADA NO POTE");
+  set(".site-footer strong","POTÊ BATATA");set(".site-footer span","Uma colherada de felicidade.");
+  set(".site-footer small","Layout demonstrativo do Cardápio Digital PDV NÚCLEOBIT.");
+  set(".store-status","Loja demonstrativa");
+  set(".preview-strip","PRÉVIA DE LAYOUT · Produtos e preços demonstrativos · Nenhum pedido será enviado");
+  if(logo)logo.src="../assets/pote-logo-original.jpg";
+ }else{
+  set(".store-status","Consultando loja");
+  set(".preview-strip","CATÁLOGO PÚBLICO · Nenhum pedido será enviado");
+  set(".demo-warning","Catálogo público: nenhum pedido será enviado e nenhum pagamento será cobrado.");
+ }
+}
+applyMenuIdentityPreview();
 initHero();categories();renderMenu();renderCart();fulfill();
 if(requestedSlug!==null)loadPublicMenu(requestedSlug);
