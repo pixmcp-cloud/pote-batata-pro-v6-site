@@ -43,6 +43,13 @@ for line in recipe:
     elif command.startswith("python3 "):
         args = command.split()
         subprocess.run([sys.executable, *args[1:]], cwd=ROOT, check=True)
+    elif command.startswith("node "):
+        args = command.split()
+        if "<" in args:
+            with (ROOT / args[-1]).open("rb") as source:
+                subprocess.run(args[:-2], stdin=source, cwd=ROOT, check=True)
+        else:
+            subprocess.run(args, cwd=ROOT, check=True)
     elif command in ("run: |",) or command.startswith("- name:"):
         continue
     elif command:
