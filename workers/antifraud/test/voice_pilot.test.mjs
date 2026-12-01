@@ -4,11 +4,11 @@ import {createVoicePilot} from '../src/voice_pilot.mjs';
 import {PREVIEW_PHRASES,PREVIEW_MAX_CHARS,choosePreviewPhrase,PREVIEW_MAX,previewPath} from '../src/voice_preview.mjs';
 const uid='admin-test',root='users/'+uid,wp=root+'/aiWallet/main',voiceId='gOupLcAkjEnguROwi4oS',id='12345678-1234-4234-8234-123456789abc',env={VOICE_PILOT_ENABLED:'true',ENABLE_WRITES:'false',ELEVENLABS_API_KEY:'mock',FIREBASE_PROJECT_ID:'demo'};
 const request=(route,body={},token='admin')=>new Request('https://example.com/voice/'+route,{method:'POST',headers:{Authorization:'Bearer '+token,Origin:'https://pixmcp-cloud.github.io'},body:JSON.stringify(body)});
-function setup({failAudio=false,verifyClone=false,customer=false,preflightQuota=false}={}){
+function setup({failAudio=false,verifyClone=false,customer=false,preflightQuota=false,sharedClone=false}={}){
  const docs=new Map([[root,{email:'pixmcp@gmail.com'}],[wp,{balance:10}]]);if(customer){docs.set('users/customer-test',{email:'other@example.org',license:{status:'active',kind:'pro',term:'month1',expiresAt:'2099-01-01T00:00:00Z'}});docs.set('users/customer-test/aiWallet/main',{balance:200});}let audioCalls=0,cloneCalls=0,subscriptionCalls=0;
  let tail=Promise.resolve();
  const repo=()=>({async transaction(){let release;const previous=tail;tail=new Promise(r=>release=r);await previous;let closed=false;const end=()=>{if(!closed){closed=true;release();}};return {async get(path){return docs.has(path)?{data:structuredClone(docs.get(path)),updateTime:'v'}:null},async activeFranchiseIds(){return [...docs.entries()].filter(([p,v])=>/^users\/[^/]+$/.test(p)&&v.franchise?.status==='active'&&v.franchise.brandId==='potebatata').map(([p])=>p.split('/')[1])},async commit(writes){for(const w of writes){if(w.precondition.exists===false&&docs.has(w.path))throw Error('exists');}for(const w of writes)docs.set(w.path,structuredClone(w.data));end();},async rollback(){end();}}}});
- const providerFetch=async(url,opts)=>{assert.equal(opts.redirect,'manual','Cloudflare Workers requires manual redirects');if(url.includes('/subscription')){subscriptionCalls++;return Response.json({tier:'starter',character_limit:40000,next_character_count_reset_unix:1800000000,character_count:preflightQuota&&subscriptionCalls===3?40000:0,max_credit_limit_extension:0,can_use_instant_voice_cloning:true});}if(url.includes('/voices?'))return Response.json({voices:[{voice_id:voiceId,category:'premade',name:'Darian'},{voice_id:'invalid/id',name:'Malformed'}]});if(url.endsWith('/v1/voices/add')){cloneCalls++;assert.equal(opts.method,'POST');assert.equal(opts.body.get('name'),'Locutor oficial');return Response.json({voice_id:'new-clone',requires_verification:verifyClone});}if(url.includes('/text-to-speech/')){audioCalls++;assert.equal(opts.method,'POST');if(url.includes('mp3_44100_64')){const body=JSON.parse(opts.body);assert.ok(PREVIEW_PHRASES.includes(body.text));assert.equal(body.language_code,'pt');}return failAudio?new Response('',{status:500}):new Response(new Uint8Array([73,68,51]),{headers:{'content-type':'audio/mpeg'}});}throw Error('unknown route');};
+ const providerFetch=async(url,opts)=>{assert.equal(opts.redirect,'manual','Cloudflare Workers requires manual redirects');if(url.includes('/subscription')){subscriptionCalls++;return Response.json({tier:'starter',character_limit:40000,next_character_count_reset_unix:1800000000,character_count:preflightQuota&&subscriptionCalls===3?40000:0,max_credit_limit_extension:0,can_use_instant_voice_cloning:true});}if(url.includes('/voices?'))return Response.json({voices:[{voice_id:voiceId,category:'premade',name:'Darian'},{voice_id:'invalid/id',name:'Malformed'},...(sharedClone?[{voice_id:'maikon-verified',category:'cloned',name:'maikon'},{voice_id:'private-clone',category:'cloned',name:'Private'},{voice_id:'fake-maikon',category:'cloned',name:'Maikon'}]:[])]});if(url.endsWith('/v1/voices/add')){cloneCalls++;assert.equal(opts.method,'POST');assert.equal(opts.body.get('name'),'Locutor oficial');return Response.json({voice_id:'new-clone',requires_verification:verifyClone});}if(url.includes('/text-to-speech/')){audioCalls++;assert.equal(opts.method,'POST');if(url.includes('mp3_44100_64')){const body=JSON.parse(opts.body);assert.ok(PREVIEW_PHRASES.includes(body.text));assert.equal(body.language_code,'pt');}return failAudio?new Response('',{status:500}):new Response(new Uint8Array([73,68,51]),{headers:{'content-type':'audio/mpeg'}});}throw Error('unknown route');};
  const handler=createVoicePilot({verify:async token=>({uid:token==='admin'?uid:'customer-test',email:token==='admin'?'pixmcp@gmail.com':'other@example.org',isAdmin:token==='admin'}),repo,providerFetch,uuid:()=>id,clock:()=>10000});
  return {docs,handler,calls:()=>audioCalls,cloneCalls:()=>cloneCalls};
 }
@@ -135,4 +135,37 @@ test('franchise has explicit enable gate, equal share and atomic wallet/quota re
  assert.equal((await handler(request('generate',{quoteId:id},'customer'),flags)).status,200);
  assert.equal(docs.get(wp).balance,199);assert.equal(docs.get(g).used,5);assert.equal(docs.get(m).used,5);
  assert.equal((await handler(request('generate',{quoteId:id},'customer'),flags)).status,409);assert.equal(calls(),1);
+});
+
+test('only explicitly authorized Maikon clone is featured; others remain private',async()=>{
+ const {handler,docs,calls}=setup({customer:true,sharedClone:true});
+ const flags={...env,VOICE_CUSTOMER_PILOT_ENABLED:'true',VOICE_CUSTOMER_COMMERCIAL_APPROVED:'true',VOICE_CUSTOMER_UIDS:'customer-test',VOICE_CUSTOMER_VOICE_IDS:voiceId+',private-clone,fake-maikon',VOICE_MAIKON_ID:'maikon-verified',VOICE_MAIKON_APPROVED:'true'};
+ const r=(route,body={})=>request(route,body,'customer');
+ const status=await(await handler(r('status'),flags)).json();
+ assert.deepEqual(status.voices.map(v=>v.id),['maikon-verified',voiceId]);
+ assert.equal(status.voices[0].featured,true);
+ assert.equal((await handler(r('quote',{voiceId:'private-clone',text:'Teste',seconds:15}),flags)).status,423);
+ assert.equal((await handler(r('quote',{voiceId:'fake-maikon',text:'Teste',seconds:15}),flags)).status,423);
+ assert.equal((await handler(r('quote',{voiceId:'maikon-verified',text:'Teste',seconds:15}),flags)).status,200);
+ const off=await(await handler(r('status'),{...flags,VOICE_MAIKON_APPROVED:'false'})).json();assert.equal(off.voices.length,1);
+ docs.set('voicePilotOperations/cloneRegistry',{voices:{'maikon-verified':{requiresVerification:true}}});
+ const pending=await(await handler(r('status'),flags)).json();assert.equal(pending.voices.length,1);
+ assert.equal(calls(),0);
+});
+
+test('customer cached Portuguese preview reads v1/v2 without synthesis or debit',async()=>{
+ const {handler,docs,calls}=setup({customer:true});
+ const f={...env,VOICE_CUSTOMER_PILOT_ENABLED:'true',VOICE_CUSTOMER_COMMERCIAL_APPROVED:'true',VOICE_CUSTOMER_UIDS:'customer-test',VOICE_CUSTOMER_VOICE_IDS:voiceId};
+ const r=(body)=>request('preview/cached',body,'customer');
+ assert.equal((await handler(r({voiceId}),f)).status,404);
+ const record={state:'ready',language:'pt',phrase:'Ola, teste',audio:'SUQz'};
+ docs.set('voicePortuguesePreviews/pt-v1-'+voiceId,{...record,phrase:undefined,voiceId});
+ let a=await handler(r({voiceId}),f);assert.equal(a.status,200);assert.equal(decodeURIComponent(a.headers.get('X-Voice-Preview-Text')),'Amostra em portugues previamente gravada.');
+ assert.deepEqual([...new Uint8Array(await a.arrayBuffer())],[73,68,51]);
+ docs.set(previewPath(voiceId),{...record,phrase:'Nova previa'});
+ a=await handler(r({voiceId}),f);assert.equal(decodeURIComponent(a.headers.get('X-Voice-Preview-Text')),'Nova previa');
+ assert.equal((await handler(r({voiceId:'private-clone'}),f)).status,403);
+ assert.equal((await handler(r({voiceId,text:'arbitrary'}),f)).status,400);
+ assert.equal((await handler(request('preview',{voiceId},'customer'),f)).status,403);
+ assert.equal(docs.get('users/customer-test/aiWallet/main').balance,200);assert.equal(calls(),0);
 });

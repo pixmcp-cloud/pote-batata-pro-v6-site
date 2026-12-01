@@ -17,7 +17,7 @@ window.fetch=async(url,opt)=>{
  if(!url.endsWith('/status')){window.synthesisCalls++;throw Error('Unexpected network operation')}
  if(opt.headers.Authorization!=='Bearer fixture-only')throw Error('Bad test identity');
  window.statusCalls++;
- return new Response(JSON.stringify(window.deny?{error:'Not authorized'}:{commercialReady:true,authorized:true,pilot:false,balance:99,serviceState:'ready',voices:[{id:'qa-premade',name:'QA Standard',category:'premade'}],franchiseAllocation:{count:2,share:4000,used:5,remaining:3995}}),{status:window.deny?403:200,headers:{'Content-Type':'application/json'}});
+ return new Response(JSON.stringify(window.deny?{error:'Not authorized'}:{commercialReady:true,authorized:true,pilot:false,balance:99,serviceState:'ready',voices:[{id:'qa-premade',name:'QA Standard',category:'premade'},{id:'qa-maikon',name:'Maikon',category:'cloned',featured:true,officialClone:true}],franchiseAllocation:{count:2,share:4000,used:5,remaining:3995}}),{status:window.deny?403:200,headers:{'Content-Type':'application/json'}});
 };
 `;
 (async()=>{const b=await puppeteer.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});try{
@@ -33,7 +33,11 @@ await p.click('#iauVoice');
 await p.waitForFunction(()=>document.querySelector('#pvStatus').textContent.includes('Catálogo autorizado'));
 assert.equal(await p.$eval('#poteVoiceConsole',e=>e.open),true);
 assert.equal(await p.$eval('#poteAiUniverse',e=>e.open),false);
-assert.equal(await p.$eval('#csVoiceSelect',e=>e.options.length),1);
+assert.equal(await p.$eval('#csVoiceSelect',e=>e.options.length),2);
+assert.equal(await p.$eval('#csVoiceSelect',e=>e.value),'qa-maikon');
+assert.equal(await p.$eval('#pvVoiceList .pv-voice-choice',e=>e.textContent),'Maikon');
+assert.equal(await p.$eval('#pvVoiceList .pv-favorite-star',e=>e.getAttribute('aria-pressed')),'true');
+assert.equal(await p.$eval('#pvPreviewPt',e=>e.disabled),false);
 assert.equal(await p.$eval('#csVoiceRemaining',e=>e.textContent.replace(/\D/g,'')),'3995');
 await p.evaluate(()=>{document.querySelector('#csVoiceText').value='Teste de locucao';document.querySelector('#csVoiceText').dispatchEvent(new Event('input'))});
 assert.equal(await p.$eval('#csVoiceGenerate',e=>e.disabled),false);

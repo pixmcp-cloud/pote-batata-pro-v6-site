@@ -93,7 +93,7 @@ const favoriteKey=uid=>'pote.voiceFavorites.v1.'+uid;
 function readVoiceFavorites(){try{const owner=auth.currentUser?.uid;if(!owner)return new Set();const data=JSON.parse(window.localStorage?.getItem(favoriteKey(owner))||'[]');return new Set(Array.isArray(data)?data.filter(id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(id)):[]);}catch{return new Set();}}
 let voiceFavorites=new Set();
 function toggleVoiceFavorite(id){if(!auth.currentUser?.uid||!displayedVoices.some(v=>v.id===id))return;const next=new Set(voiceFavorites);if(next.has(id))next.delete(id);else next.add(id);voiceFavorites=next;try{window.localStorage?.setItem(favoriteKey(auth.currentUser.uid),JSON.stringify([...next]));}catch{}renderVoiceList();}
-function orderedVoices(){return [...displayedVoices].sort((a,b)=>Number(voiceFavorites.has(b.id))-Number(voiceFavorites.has(a.id)));}
+function orderedVoices(){return [...displayedVoices].sort((a,b)=>Number(b.featured===true)-Number(a.featured===true)||Number(voiceFavorites.has(b.id))-Number(voiceFavorites.has(a.id)));}
 function renderVoiceList(){
  const list=$('pvVoiceList');list.replaceChildren();
  const selected=$('csVoiceSelect').value,chosen=displayedVoices.find(v=>v.id===selected);
@@ -118,27 +118,24 @@ function renderSelectedVoice(){
  $('pvVoiceDescription').textContent=selected?.description||'';
  const ready=!!selected&&authorizedVoiceIds.has(selected.id);
  $('pvVoiceAvailability').textContent=ready?'Liberada pelo servidor':'Referência oficial · disponibilidade comercial ainda não confirmada';
- const admin=cloneAdmin(),sampleUrl=voicePreviewUrl(selected?.previewUrl);
- $('pvPreviewPt').textContent=admin?'Ouvir prévia em português':'Ouvir amostra original';
- if(!admin){$('pvPreviewText').textContent=sampleUrl?'Amostra original da ElevenLabs; o idioma pode variar. A locução gerada usa o idioma escolhido.':'Amostra original indisponível para esta voz.';
- $('pvPreviewStatus').textContent='Sem consumo de IA COIN ou créditos de geração.';}
- $('pvPreviewPt').disabled=!ready||previewBusy||(!admin&&!sampleUrl);renderVoiceList();
+ const featured=selected?.featured===true;
+ $('pvPreviewPt').textContent=featured?'Ouvir Maikon em português':'Ouvir amostra em português';
+ $('pvPreviewText').textContent=featured?'Amostra oficial Eleven v4, autorizada pelo titular.':'Amostra em português previamente gravada, quando disponível.';
+ $('pvPreviewStatus').textContent='Sem consumo de IA COIN ou novos créditos.';
+ $('pvPreviewPt').disabled=!ready||previewBusy;renderVoiceList();
 }
 $('pvPreviewPt').onclick=async()=>{
  if(previewBusy||!permitted()||!voiceConsole.open)return;
  const id=$('csVoiceSelect').value,actor=auth.currentUser?.uid,seq=previewSequence;
  if(!authorizedVoiceIds.has(id))return;
  const sample=$('pvVoiceSample'),status=$('pvPreviewStatus');
- if(!cloneAdmin()){
-  const original=voicePreviewUrl(displayedVoices.find(v=>v.id===id)?.previewUrl);
-  if(!original){status.textContent='Amostra original indisponível.';return;}
-  sample.src=original;sample.hidden=false;status.textContent='Amostra original · sem consumo de IA COIN.';
-  void sample.play().catch(()=>{if(seq===previewSequence)status.textContent='Use o player para reproduzir a amostra.';});return;
+ if(displayedVoices.find(v=>v.id===id)?.featured===true){
+  sample.src='./assets/brand/voice-demo-maikon-v4.mp3';sample.hidden=false;status.textContent='Amostra fixa em português · sem consumo de IA COIN.';void sample.play().catch(()=>{});return;
  }
  if(previewObjectUrl&&!sample.hidden){void sample.play().catch(()=>{});return;}
- previewBusy=true;$('pvPreviewPt').disabled=true;status.textContent='Preparando ou recuperando demonstração em português…';
+ previewBusy=true;$('pvPreviewPt').disabled=true;status.textContent='Recuperando amostra em português…';
  try{
-  const res=await api('/preview',{voiceId:id});
+  const res=await api('/preview/cached',{voiceId:id});
   if(!res.headers.get('content-type')?.startsWith('audio/mpeg'))throw Error('Amostra indisponível.');
   const blob=await res.blob();
   if(seq!==previewSequence||actor!==auth.currentUser?.uid||!voiceConsole.open||!permitted())return;
@@ -160,11 +157,13 @@ function loadVoiceCatalog(live=[]){
  const refs=new Map(infinityCatalog.map(v=>[v.id,v]));authorizedVoiceIds=new Set();
  for(const v of live){
   if(!v||typeof v.id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(v.id)||typeof v.name!=='string')continue;
-  authorizedVoiceIds.add(v.id);refs.set(v.id,{...refs.get(v.id),id:v.id,name:v.name,description:voiceDescriptionPt(v),previewUrl:v.previewUrl});
+  authorizedVoiceIds.add(v.id);refs.set(v.id,{...refs.get(v.id),id:v.id,name:v.name,description:voiceDescriptionPt(v),previewUrl:v.previewUrl,featured:v.featured===true});
  }
  displayedVoices=[...refs.values()].filter(v=>authorizedVoiceIds.size===0||authorizedVoiceIds.has(v.id));
+ const featured=displayedVoices.find(v=>v.featured===true&&authorizedVoiceIds.has(v.id));
+ if(featured){voiceFavorites.add(featured.id);displayedVoices.sort((a,b)=>Number(b.featured===true)-Number(a.featured===true));}
  select.replaceChildren(...displayedVoices.map(v=>new Option(v.name+' — '+(v.description||'Voz do catálogo')+(authorizedVoiceIds.has(v.id)?'':' · referência'),v.id)));
- select.value=displayedVoices.some(v=>v.id===previous)?previous:displayedVoices[0]?.id||'';
+ select.value=featured?.id||(displayedVoices.some(v=>v.id===previous)?previous:displayedVoices[0]?.id||'');
  renderSelectedVoice();
 }
 let consoleReady=false,consoleSeq=0,draftOwner=null;

@@ -50,9 +50,12 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
  }
  async function actorVoices(env,actor){
   const catalog=await usableVoices(env);
-  if(actor.admin)return catalog;
   const allowed=new Set(String(env.VOICE_CUSTOMER_VOICE_IDS||'').split(',').filter(validVoiceId));
-  return catalog.filter(v=>allowed.has(v.id)&&v.category==='premade'&&v.officialClone!==true);
+  const shared=env.VOICE_MAIKON_APPROVED==='true'&&validVoiceId(env.VOICE_MAIKON_ID)?env.VOICE_MAIKON_ID:null;
+  const isMaikon=v=>v.id===shared&&v.category==='cloned'&&v.name.trim().toLowerCase()==='maikon';
+  return catalog.filter(v=>actor.admin||isMaikon(v)||(allowed.has(v.id)&&v.category==='premade'&&v.officialClone!==true))
+    .map(v=>isMaikon(v)?{...v,name:'Maikon',featured:true,officialClone:true}:v)
+    .sort((a,b)=>Number(b.featured===true)-Number(a.featured===true));
  }
 
  async function franchiseAllocation(t,s,uid){
@@ -103,6 +106,23 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
    try{await transaction(env,async t=>{const job=await t.get(jobPath),lock=await t.get(cloneLockPath);if(job?.data?.state==='reserved'&&lock?.data?.requestId===x.requestId)await t.commit([put(jobPath,{...job.data,state:'reconcile'},job),put(cloneLockPath,{...lock.data,state:'reconcile'},lock)]);});}catch{}
    fail(e.publicStatus?e.message:'Clonagem não confirmada. Não repita antes da conciliação.',502);
   }
+ }
+ async function cachedPortuguesePreview(env,uid,body,actor){
+  const id=body.voiceId;if(!validVoiceId(id)||Object.keys(body).some(k=>k!=='voiceId'))fail('Voz invalida.',400);
+  if(!(await actorVoices(env,actor)).some(v=>v.id===id))fail('Voz nao autorizada.',403);
+  return transaction(env,async t=>{
+   await profile(t,uid,actor);
+   for(const path of [previewPath(id),'voicePortuguesePreviews/pt-v1-'+id]){
+    const d=(await t.get(path))?.data;
+    if(d?.state==='ready'&&d.language==='pt'&&(d.voiceId===undefined||d.voiceId===id)){
+     const legacy=path==='voicePortuguesePreviews/pt-v1-'+id;
+     const phrase=typeof d.phrase==='string'&&d.phrase.length<=250?d.phrase:legacy?'Amostra em portugues previamente gravada.':null;
+     if(phrase===null)continue;
+     const bytes=decodePreview(d.audio);encodePreview(bytes);return {bytes,phrase};
+    }
+   }
+   fail('Amostra em portugues ainda nao disponivel. Nenhum credito consumido.',404);
+  });
  }
  async function portuguesePreview(env,uid,body){
   const id=body.voiceId;if(!validVoiceId(id)||Object.keys(body).some(k=>k!=='voiceId'))fail('Voz inválida.',400);
@@ -164,7 +184,7 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
    let user;try{user=await verify(token.slice(7),env.FIREBASE_PROJECT_ID)}catch{fail('Sessão inválida.',401)}
    if(!user||!/^[A-Za-z0-9:_-]{1,128}$/.test(user.uid))fail('Sessao invalida.',401);
    const actor={admin:user.isAdmin===true&&user.email==='pixmcp@gmail.com',franchiseEnabled:env.VOICE_FRANCHISE_ENABLED==='true'};
-   if(!actor.admin&&(!await customerScope(env,user)||!['/voice/status','/voice/quote','/voice/generate'].includes(route)))fail('Homologacao exclusiva do ADM; acesso comercial ainda nao liberado.',403);
+   if(!actor.admin&&(!await customerScope(env,user)||!['/voice/status','/voice/quote','/voice/generate','/voice/preview/cached'].includes(route)))fail('Homologacao exclusiva do ADM; acesso comercial ainda nao liberado.',403);
    if(!actor.admin)await transaction(env,t=>profile(t,user.uid,actor));
    const cloneUpload=route==='/voice/admin/clone/create';
    const maxBytes=cloneUpload?12*1024*1024:16000;
@@ -179,6 +199,10 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
    }
    if(route==='/voice/admin/clone/create')return json(await cloneCreate(env,uid,body));
    if(route==='/voice/admin/clone/publish')fail('Distribuição para lojistas ainda em homologação; clones verificados já podem ser usados pelo ADM.',423);
+   if(route==='/voice/preview/cached'){
+    const {bytes,phrase}=await cachedPortuguesePreview(env,uid,body,actor);
+    return new Response(bytes,{status:200,headers:{...headers,'Content-Type':'audio/mpeg','X-Voice-Preview-Text':encodeURIComponent(phrase)}});
+   }
    if(route==='/voice/preview'){
     const {bytes,phrase}=await portuguesePreview(env,uid,body);
     return new Response(bytes,{status:200,headers:{...headers,'Content-Type':'audio/mpeg','X-Voice-Preview-Text':encodeURIComponent(phrase)}});
