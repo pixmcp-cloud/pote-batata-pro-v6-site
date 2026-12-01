@@ -37,6 +37,7 @@ selector.innerHTML=types.map(([id,label])=>'<option value="'+id+'">'+esc(label)+
 const voiceButton=root.querySelector('#poteVoicePermission');
 let user=null,saving=false;
 const notifyOperation=()=>window.dispatchEvent(new Event("pote:admin-operation"));
+const isFranchise=u=>u?.franchise?.status==="active"&&u.franchise.brandId==="potebatata";
 const voiceAllowed=u=>!!u&&u.accessPolicy?.voiceAiEnabled!==false;
 const safeSet=v=>new Set(Array.isArray(v)?v.filter(x=>typeof x==="string"):[]);
 function paint(){
@@ -46,10 +47,10 @@ function paint(){
  const self=user.uid===auth.currentUser?.uid,disabled=saving||self?"disabled":"";
  const policy=user.accessPolicy||{},blockedU=safeSet(policy.blockedUniverses),blockedS=safeSet(policy.blockedServices);
  universes.innerHTML=types.map(([type,label])=>{
-  const blocked=blockedU.has(type),base=type==="batataria";
+  const base=type==="batataria",blocked=!base&&(blockedU.has(type)||(isFranchise(user)&&!safeSet(policy.franchiseAllowedUniverses).has(type)));
   return '<button type="button" data-universe-toggle="'+type+'" '+(base?"disabled":disabled)+
    ' class="pote-access-toggle '+(blocked?"is-locked":"is-open")+'">'+
-   (blocked?"🔒 ":"🔓 ")+esc(label)+'<small>'+(base?"Ramo inicial sempre acessível":blocked?"Bloqueado":"Liberado · FREE limitado")+'</small></button>';
+   (blocked?"🔒 ":"🔓 ")+esc(label)+'<small>'+(base?"Ramo inicial sempre acessível":blocked?"Bloqueado":isFranchise(user)?"Liberado pelo ADM":"Liberado · conforme plano")+'</small></button>';
  }).join("");
  serviceGrid.innerHTML=services.map(([key,label])=>{
   const blocked=blockedS.has(selector.value+":"+key);
@@ -65,10 +66,10 @@ async function toggle(kind,key){
  const targetUid=user.uid;
  const type=kind==="universe"?key:selector.value;
  if(type==="batataria"&&kind==="universe")return;
- const listKind=kind==="universe"?"blockedUniverses":"blockedServices";
+ const listKind=kind==="universe"?(isFranchise(user)?"franchiseAllowedUniverses":"blockedUniverses"):"blockedServices";
  const value=kind==="universe"?key:type+":"+key;
  const next=safeSet(user.accessPolicy?.[listKind]);
- const willBlock=!next.has(value);
+ const willBlock=listKind==="franchiseAllowedUniverses"?next.has(value)&&!safeSet(user.accessPolicy?.blockedUniverses).has(value):!next.has(value);
  if(willBlock&&!confirm("Bloquear "+value+" para "+(user.email||user.uid)+"? Os dados existentes serão preservados."))return;
  saving=true;paint();wButtons();notifyOperation();message.textContent="Atualizando permissão no Firebase...";
  try{
@@ -82,7 +83,11 @@ async function toggle(kind,key){
   if(snapshot.data().email?.toLowerCase()==="pixmcp@gmail.com")throw Error("ADM não pode ser bloqueado");
   const before=snapshot.data().accessPolicy||{};
   const blocked=safeSet(before[listKind]);
-  if(blocked.has(value))blocked.delete(value);else blocked.add(value);
+  if(listKind==="franchiseAllowedUniverses"){
+   if(!isFranchise(snapshot.data()))throw Error("Franquia alterada");
+   const explicit=blocked.has(value)&&!safeSet(before.blockedUniverses).has(value);
+   if(explicit)blocked.delete(value);else blocked.add(value);
+  }else if(blocked.has(value))blocked.delete(value);else blocked.add(value);
   // Preservar workerAuthoritative e quaisquer políticas futuras. Gravar
   // apenas o campo alterado, sem sobrescrever outras permissões simultâneas.
   const policy={...before,
@@ -91,8 +96,9 @@ async function toggle(kind,key){
   policy[listKind]=[...blocked].sort();
   // Exclusão de Batataria do bloqueio geral é intencional.
   policy.blockedUniverses=policy.blockedUniverses.filter(x=>x!=="batataria");
-  await updateDoc(ref,{[`accessPolicy.${listKind}`]:policy[listKind],
-   updatedAt:serverTimestamp()});
+  const patch={[`accessPolicy.${listKind}`]:policy[listKind],updatedAt:serverTimestamp()};
+  if(listKind==="franchiseAllowedUniverses"){policy.blockedUniverses=policy.blockedUniverses.filter(x=>x!==value);patch["accessPolicy.blockedUniverses"]=policy.blockedUniverses;}
+  await updateDoc(ref,patch);
   if(user?.uid===targetUid)user.accessPolicy=policy;message.textContent=(willBlock?"Bloqueado: ":"Liberado: ")+value+". Dados preservados.";
  }catch(error){message.textContent="Não foi possível alterar: "+(error.code||error.message)}
  finally{saving=false;paint();wButtons();notifyOperation()}

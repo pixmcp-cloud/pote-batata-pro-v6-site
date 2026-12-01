@@ -74,8 +74,11 @@ function applyCatalog(catalog,active=true){
  if(!window.POTE_APP_READY||!window.POTE_APP?.snapshot||(!master()&&active&&!franchise()))return;
  const state=window.POTE_APP.snapshot();
  try{
-  if(active&&state.data.businessType!=="batataria"&&window.POTE_UNIVERSES)
-    window.POTE_UNIVERSES.switchTo(state,"batataria",window.POTE_SEED,{skipTemplates:true});
+  if(active&&state.data.businessType!=="batataria"){
+   if(window.POTE_ACCESS?.allowsUniverse?.(state.data.businessType)===true)return;
+   if(!window.POTE_UNIVERSES)return;
+   window.POTE_UNIVERSES.switchTo(state,"batataria",window.POTE_SEED,{skipTemplates:true});
+  }
   // Catálogos antigos podem não trazer rendimento; usar a ficha local como fallback.
   const reference=new Map((window.POTE_SEED?.ingredients||[]).map(i=>[String(i.id),Number(i.yield)||100]));
   const normalized=active&&Array.isArray(catalog?.ingredients)?

@@ -83,7 +83,7 @@ const adminUI=read("admin_console.js"),firebase=read("firebase_integration.js"),
 assert(module.includes("if(!matrixWorkspace()||auth.currentUser?.uid!==userId())return"),"Publicação tardia sem verificar universo");
 for(const marker of ["poteAdmFranchiseActivate","poteAdmFranchiseRevoke","changeFranchise","franchiseAudit",
   "brandId:\"potebatata\""]){assert(adminUI.includes(marker),"Controles ADM ausentes: "+marker)}
-assert(adminUI.includes('batch.update(ref,{franchise,updatedAt:now})'));
+assert(adminUI.includes('batch.update(ref,{franchise,"accessPolicy.franchiseAllowedUniverses":[],updatedAt:now})'));
 assert(firebase.includes("rawUserFranchise"));
 assert(firebase.includes("pote:franchise-updated"));
 assert(firebase.includes('window.POTE_AUTH.plan = admin ? "admin" : franchise ? "franchise"'));

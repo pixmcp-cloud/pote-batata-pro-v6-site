@@ -434,7 +434,7 @@ async function changeFranchise(enable){
    changedAt:now
   };
   const batch=writeBatch(db);
-  batch.update(ref,{franchise,updatedAt:now});
+  batch.update(ref,{franchise,"accessPolicy.franchiseAllowedUniverses":[],updatedAt:now});
   batch.set(doc(collection(db,"franchiseAudit")),{
    action:enable?"ativar":"revogar",status:franchise.status,brandId:"potebatata",
    at:now,actorUid:actor.uid,actorEmail:actor.email,

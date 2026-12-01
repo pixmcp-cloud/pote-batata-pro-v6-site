@@ -100,7 +100,7 @@ function refreshUniverseBanner(){
  if(!banner){banner=document.createElement("div");banner.id="poteUniverseBanner";
    banner.className="pote-universe-banner";page.insertBefore(banner,page.firstChild)}
  const title=master()?(current()==="batataria"?"MATRIZ · BATATARIA":"ADM · "+type.label.toUpperCase()):window.POTE_AUTH?.franchiseActive?
-  "FRANQUIA · BATATARIA":type.label.toUpperCase();
+  "FRANQUIA · "+type.label.toUpperCase():type.label.toUpperCase();
  const total=state.data?.recipes?.filter(r=>!r.franchiseLocked&&
   !(window.POTE_AUTH?.franchiseActive&&r.templateOrigin==="batataria")).length||0;
  banner.innerHTML='<img src="'+type.photo+'" alt="">'+
@@ -109,7 +109,7 @@ function refreshUniverseBanner(){
 }
 function refreshIdentity(){
  const on=master();
- const isBranded=(on&&current()==="batataria")||!!window.POTE_AUTH?.franchiseActive;
+ const isBranded=current()==="batataria"&&(on||!!window.POTE_AUTH?.franchiseActive);
  const brand=(typeof state!=="undefined"&&state.data?.brand)||neutralBrand();
  const topLogo=$("poteHeadLogo"),topName=$("poteHeadName"),topSub=$("poteHeadSubtitle");
  if(topLogo&&topLogo.dataset?.headerMenu!=="true")topLogo.src=isBranded?"./assets/pote-logo-original.jpg":(brand.logoUrl||GENERIC_LOGO);
@@ -198,20 +198,20 @@ function show(open){
  if(opened){
   refreshIdentity();
   $("poteBusinessClose").hidden=Boolean(window.POTE_ACCESS?.requiresChoice?.());
-  $("poteBusinessMessage").textContent=window.POTE_AUTH?.proActive?"PRO: todos os segmentos.":"FREE: um segmento; outros segmentos e Lancheria são exclusivos do PRO.";
+  $("poteBusinessMessage").textContent=window.POTE_AUTH?.franchiseActive?"Franquia: Batataria e ramos liberados pelo ADM.":window.POTE_AUTH?.proActive?"PRO: todos os segmentos.":"FREE: um segmento; outros segmentos e Lancheria são exclusivos do PRO.";
   document.querySelectorAll("[data-business-type]").forEach(button=>{
    button.classList.toggle("selected",button.dataset.businessType===current());
    const type=button.dataset.businessType,enabled=window.POTE_ACCESS?.allowsUniverse?.(type)!==false;
    button.classList.toggle("pote-business-disabled",!enabled);
    button.setAttribute("aria-disabled",String(!enabled));
    const badge=button.querySelector("[data-business-access]");
-   if(badge)badge.textContent=enabled?(master()?"🔓 ADM · acesso total":window.POTE_AUTH?.proActive?"🔓 PRO · acesso total":"🔓 FREE · segmento único"):(window.POTE_AUTH?.proActive?"🔒 Bloqueado pelo ADM":"🔒 Exclusivo PRO");
+   if(badge)badge.textContent=enabled?(master()?"🔓 ADM · acesso total":window.POTE_AUTH?.franchiseActive?"🔓 Franquia · autorizado":window.POTE_AUTH?.proActive?"🔓 PRO · acesso total":"🔓 FREE · segmento único"):(window.POTE_AUTH?.proActive?"🔒 Bloqueado pelo ADM":"🔒 Exclusivo PRO");
   });
  }
 }
 function select(type){
  if(!window.POTE_AUTH?.uid){alert("Entre com Google antes de escolher seu negócio.");return}
- if(window.POTE_AUTH.franchiseActive){if(type!=="batataria"){alert("Franquia oficial Potê Batata: o ramo Batataria é obrigatório enquanto a franquia estiver ativa.");return}
+ if(window.POTE_AUTH.franchiseActive&&type==="batataria"){
    window.POTE_UNIVERSES?.switchTo(state,"batataria",SEED,{skipTemplates:true});
    persist();render();show(false);return}
  const choice=TYPES.find(x=>x.id===type);if(!choice)return;

@@ -36,7 +36,7 @@ function hasAccess(profile,claims,universe){
     policy.blockedServices?.includes(universe+":orders"))return false;
  if(claims.isAdmin)return true;
  const franchise=profile?.franchise;
- if(franchise?.status==="active"&&franchise.brandId==="potebatata")return true;
+ if(franchise?.status==="active"&&franchise.brandId==="potebatata")return universe==="batataria"||(Array.isArray(policy.franchiseAllowedUniverses)&&policy.franchiseAllowedUniverses.includes(universe));
  const license=profile?.license;
  if(license?.status!=="active")return false;
  if(license.kind==="lifetime"&&license.term==="lifetime")return true;

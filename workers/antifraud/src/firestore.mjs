@@ -81,6 +81,16 @@ export function createFirestoreRepository(env,{requestFetch=fetch,accessToken=se
       throw Error("Firestore: resposta transacional batchGet inválida");
      return {data:decodeFields(found.found.fields),updateTime:found.found.updateTime};
     },
+    async activeFranchiseIds(){
+     const result=await api("/documents:runQuery",{method:"POST",body:{transaction,structuredQuery:{
+      from:[{collectionId:"users"}],select:{fields:[{fieldPath:"franchise.status"},{fieldPath:"franchise.brandId"}]},
+      where:{fieldFilter:{field:{fieldPath:"franchise.status"},op:"EQUAL",value:{stringValue:"active"}}},limit:1001
+     }}});
+     if(!Array.isArray(result))throw Error("Franchise query invalid");
+     const docs=result.filter(x=>x.document);
+     if(docs.length>1000)throw Error("Franchise quota requires administrative review");
+     return docs.filter(x=>x.document.fields?.franchise?.mapValue?.fields?.brandId?.stringValue==="potebatata").map(x=>x.document.name.split("/").pop());
+    },
     async commit(writes){
      if(done)throw Error("Transaction already finalized");
      const updates=writes.map(write=>{

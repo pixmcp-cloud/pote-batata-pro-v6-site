@@ -103,15 +103,18 @@ service cloud.firestore {
     }
     function canEditOperationalRecord(userId, record) {
       let profile = get(/databases/$(database)/documents/users/$(userId)).data;
-      return isAdmin() || !profile.keys().hasAny(['accessPolicy']) ||
-        (
+      return isAdmin() || (
+        (!(profile.keys().hasAny(['franchise']) && profile.franchise.status == 'active' && profile.franchise.brandId == 'potebatata')
+          || record.universe == 'batataria'
+          || (profile.keys().hasAny(['accessPolicy']) && profile.accessPolicy.get('franchiseAllowedUniverses', []).hasAny([record.universe])))
+        && (!profile.keys().hasAny(['accessPolicy']) || (
           (!profile.accessPolicy.keys().hasAny(['blockedUniverses']) ||
             !profile.accessPolicy.blockedUniverses.hasAny([record.universe]))
           && (!profile.accessPolicy.keys().hasAny(['blockedServices']) ||
             !profile.accessPolicy.blockedServices.hasAny([
               record.universe + ':' + recordService(record.group)
             ]))
-        );
+        )));
     }
     // F02/F20: impedir saldos físicos negativos ou não numéricos diretamente no SDK.
     // A conferência transacional de consumo e reserva continua sendo requisito separado.
@@ -245,25 +248,6 @@ service cloud.firestore {
         && item.closedSummary is map;
     }
     match /users/{userId} {
-      allow get: if canAccess(userId);
-      allow list: if isAdmin();
-      allow create: if isOwner(userId)
-        && request.resource.data.keys().hasOnly([
-          'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'
-        ])
-        && request.resource.data.email == request.auth.token.email;
-      allow update: if isAdmin() || (
-        isOwner(userId)
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['displayName', 'photoURL', 'updatedAt'])
-        && (
-          !resource.data.get('nameLocked', false)
-          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['displayName'])
-        )
-      );
-      allow delete: if isAdmin();
-
-      // AI wallet: only verified admin may adjust with an immutable event.
       match /aiWallet/{walletId} {
         function validWalletAdjustment(oldBalance) {
           let v = request.resource.data;
@@ -301,6 +285,24 @@ service cloud.firestore {
           allow update, delete: if false;
         }
       }
+
+      allow get: if canAccess(userId);
+      allow list: if isAdmin();
+      allow create: if isOwner(userId)
+        && request.resource.data.keys().hasOnly([
+          'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.email == request.auth.token.email;
+      allow update: if isAdmin() || (
+        isOwner(userId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['displayName', 'photoURL', 'updatedAt'])
+        && (
+          !resource.data.get('nameLocked', false)
+          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['displayName'])
+        )
+      );
+      allow delete: if isAdmin();
 
       // V1/V2: todos os caminhos antigos desativados para clientes.
       match /recipes/{id} { allow read, write: if false; }
