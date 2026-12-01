@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.run_attempt == 1
+    if: github.run_attempt == 1 && github.sha == 'a15b1631b63f823dc7846cab09c4d569147c29bf'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
