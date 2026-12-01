@@ -289,3 +289,11 @@ Ao concluir cada ação: informar resultado verificável, alterações, testes, 
 - Interface Voice Studio e Criativos atualizada: modelo V4 aparece somente conforme modelAccess autenticado; Franquia tem 15/30s estimados e 150/300 caracteres; ADM recebe duracao livre, ate 100k caracteres por pedido; Flash v2.5 continua padrao para economia. V4 envia apenas estabilidade/similaridade. A nota do Criativo descreve limites de cada modelo.
 - API/Worker e backend completo copiados da QA 7dee37b; acesso Franquia ativo nao depende do allowlist temporario PRO, mas exige status ativo e VOICE_FRANCHISE_ENABLED. PRO segue sem V4. Config de deploy separada e ENABLE_WRITES=false.
 - Testes anteriores: Worker 75/75, policy 13/13, UI em 375/834/1366, startup/security contracts, build Hosting 135/255. Sem sintese real ou debito. Deploy Cloudflare e upload Hostinger pendentes.
+
+### A08-VOICE - Eleven v4 publicado para Franquia e ADM (01/12/2026)
+
+- Cloudflare Worker pote-batata-guard-staging publicado 100% versao d9f7db9e-30c4-4bed-a5bf-8248b8111ad3 (19:59 local). VOICE_V4_ENABLED=true e VOICE_FRANCHISE_ENABLED=true; ENABLE_WRITES=false; keep_vars preserva allowlists e secrets. Health ok, voicePilot=true, stockWrites=false, POST /voice/status sem token=401.
+- Hostinger nucleobit.com.br publicou creative_studio.js, voice_ai.js, index.html e beta.html; quatro SHA256 HTTPS conferidos. Voice Studio e Criativos usam novos cache tokens. Browser smoke ao vivo PASS em 320/375/412/834/1366, zero erros JS/rede; scripts voice_ai.js e creative_studio.js carregados.
+- V4 somente ADM e perfil Franquia ativo. Franquia ate 30s estimados/300 caracteres (15s/150); ADM sem teto de 30s, limite tecnico 100k caracteres por pedido. Carteira IA COIN e quota real do provedor continuam valendo; V4 precificado com multiplicador de custo 2x relativo ao Flash. PRO e demais clientes mantem Flash v2.5.
+- Worker 75/75 e policy 13/13; UI e testes de seguranca/startup aprovados. Nao houve sintese ElevenLabs real, debito de IA COIN, alteracao de assinatura, recarga, overage, compra ou rotacao de segredo. A sessao real da Franquia e somente Android conforme titular; validar ao abrir/atualizar o Studio no celular. Sem nova despesa.
+- Evidencias: QA commit 7dee37b (Log Mestre atualizado no QA ec2e221); release 6631f69. Backup Hostinger Documents/NucleoBit_V4_release_20261201.
