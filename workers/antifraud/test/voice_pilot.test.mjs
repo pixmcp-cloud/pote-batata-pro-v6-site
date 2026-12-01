@@ -152,3 +152,20 @@ test('only explicitly authorized Maikon clone is featured; others remain private
  const pending=await(await handler(r('status'),flags)).json();assert.equal(pending.voices.length,1);
  assert.equal(calls(),0);
 });
+
+test('customer cached Portuguese preview reads v1/v2 without synthesis or debit',async()=>{
+ const {handler,docs,calls}=setup({customer:true});
+ const f={...env,VOICE_CUSTOMER_PILOT_ENABLED:'true',VOICE_CUSTOMER_COMMERCIAL_APPROVED:'true',VOICE_CUSTOMER_UIDS:'customer-test',VOICE_CUSTOMER_VOICE_IDS:voiceId};
+ const r=(body)=>request('preview/cached',body,'customer');
+ assert.equal((await handler(r({voiceId}),f)).status,404);
+ const record={state:'ready',language:'pt',phrase:'Ola, teste',audio:'SUQz'};
+ docs.set('voicePortuguesePreviews/pt-v1-'+voiceId,record);
+ let a=await handler(r({voiceId}),f);assert.equal(a.status,200);assert.equal(decodeURIComponent(a.headers.get('X-Voice-Preview-Text')),record.phrase);
+ assert.deepEqual([...new Uint8Array(await a.arrayBuffer())],[73,68,51]);
+ docs.set(previewPath(voiceId),{...record,phrase:'Nova previa'});
+ a=await handler(r({voiceId}),f);assert.equal(decodeURIComponent(a.headers.get('X-Voice-Preview-Text')),'Nova previa');
+ assert.equal((await handler(r({voiceId:'private-clone'}),f)).status,403);
+ assert.equal((await handler(r({voiceId,text:'arbitrary'}),f)).status,400);
+ assert.equal((await handler(request('preview',{voiceId},'customer'),f)).status,403);
+ assert.equal(docs.get('users/customer-test/aiWallet/main').balance,200);assert.equal(calls(),0);
+});
