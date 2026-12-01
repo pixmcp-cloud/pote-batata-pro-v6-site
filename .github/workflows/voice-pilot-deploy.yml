@@ -1,13 +1,7 @@
 name: Voice Studio - publicar piloto ADM
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/voice-pilot-deploy.yml'
-      - 'workers/antifraud/src/voice_*.mjs'
-      - 'workers/antifraud/wrangler.voice-pilot.toml'
-      - 'workers/antifraud/test/voice_pilot.test.mjs'
+  # Manual only: production promotion must not rotate provider secrets or redeploy the pilot.
 permissions:
   contents: read
 concurrency:
