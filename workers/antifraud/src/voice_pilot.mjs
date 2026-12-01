@@ -50,9 +50,12 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
  }
  async function actorVoices(env,actor){
   const catalog=await usableVoices(env);
-  if(actor.admin)return catalog;
   const allowed=new Set(String(env.VOICE_CUSTOMER_VOICE_IDS||'').split(',').filter(validVoiceId));
-  return catalog.filter(v=>allowed.has(v.id)&&v.category==='premade'&&v.officialClone!==true);
+  const shared=env.VOICE_MAIKON_APPROVED==='true'&&validVoiceId(env.VOICE_MAIKON_ID)?env.VOICE_MAIKON_ID:null;
+  const isMaikon=v=>v.id===shared&&v.category==='cloned'&&v.name.trim().toLowerCase()==='maikon';
+  return catalog.filter(v=>actor.admin||isMaikon(v)||(allowed.has(v.id)&&v.category==='premade'&&v.officialClone!==true))
+    .map(v=>isMaikon(v)?{...v,name:'Maikon',featured:true,officialClone:true}:v)
+    .sort((a,b)=>Number(b.featured===true)-Number(a.featured===true));
  }
 
  async function franchiseAllocation(t,s,uid){
