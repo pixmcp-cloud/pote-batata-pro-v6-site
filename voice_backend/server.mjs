@@ -19,6 +19,12 @@ const cfg={
 const originSet=new Set(['https://pdv.livresom.com','https://potobatata-b71f3.web.app','https://pixmcp-cloud.github.io','https://nucleobit.com.br']);
 const voiceIds=(process.env.VOICE_ALLOWED_IDS||'').split(',').filter(x=>/^[A-Za-z0-9_-]{1,100}$/.test(x));
 const key=process.env.ELEVENLABS_API_KEY;
+const voiceV4Enabled=process.env.VOICE_V4_ENABLED==='true';
+function quoteRules(modelId,admin,profile){
+ const v4=modelId==='eleven_v4',franchise=isFranchise(profile);
+ if(v4&&(!voiceV4Enabled||(!admin&&!franchise)))fail('Eleven v4 exclusivo para Franquia ativa e ADM.',403);
+ return {allowV4:v4&&voiceV4Enabled&&(admin||franchise),quote:{adminUnlimited:v4&&admin,maxSeconds:v4&&franchise&&!admin?30:75,maxChars:v4?(admin?100000:300):777,costMultiplier:v4?2:1}};
+}
 const wallet=uid=>db.doc('users/'+uid+'/aiWallet/main');
 const account=uid=>db.doc('users/'+uid);
 const order=(uid,id)=>db.doc('users/'+uid+'/voiceAiOrders/'+id);
@@ -124,9 +130,10 @@ async function generate(uid,id,res,admin=false){
   const [a,w,o]=await Promise.all([tx.get(account(uid)),tx.get(wallet(uid)),tx.get(ref)]);
   const quote=o.data(),current=w.data()?.balance;
   if(!canReserve({profile:a.data(),commercial:true,quote,balance:current,uid,now:Date.now(),admin}))fail('Cotação expirada, usada, acesso revogado ou saldo insuficiente.',409);
-  if(durationQuote(quote.text,quote.seconds,cfg).credits!==quote.credits)fail('Preço alterado, solicite nova cotação.',409);
+  const rules=quoteRules(quote.options?.modelId??'eleven_flash_v2_5',admin,a.data());
+  if(durationQuote(quote.text,quote.seconds,cfg,rules.quote).credits!==quote.credits)fail('Preco alterado, solicite nova cotacao.',409);
   await validateVoice(quote.voiceId,tx);
-  validateVoiceOptions(quote.options);
+  validateVoiceOptions(quote.options,{allowV4:rules.allowV4});
   if(!Number.isSafeInteger(s.character_limit)||!Number.isSafeInteger(s.character_count)||s.character_limit-s.character_count<quote.text.length)fail('Cota do provedor insuficiente.',423);
   let franchiseReservation=null;
   if(isFranchise(a.data())){
@@ -146,8 +153,8 @@ async function generate(uid,id,res,admin=false){
  // No automatic retry. A timeout may have consumed credits at the provider.
  // Keep reservation for manual reconciliation; never issue a second POST for this quote.
  try{
-  const current=await account(uid).get();
-  if(!await voiceUsable(q.voiceId)||!authorized(current.data(),Date.now(),admin)||durationQuote(q.text,q.seconds,cfg).credits!==q.credits||isFranchise(current.data())!==Boolean(q.franchiseReservation)) {
+  const current=await account(uid).get(),currentProfile=current.data();let currentRules=null;try{currentRules=quoteRules(q.options?.modelId??'eleven_flash_v2_5',admin,currentProfile);}catch{}
+  if(!currentRules||!await voiceUsable(q.voiceId)||!authorized(currentProfile,Date.now(),admin)||durationQuote(q.text,q.seconds,cfg,currentRules.quote).credits!==q.credits||isFranchise(currentProfile)!==Boolean(q.franchiseReservation)) {
    await db.runTransaction(async tx=>{
     const o=await tx.get(ref),w=await tx.get(wallet(uid));
     const quotaRef=q.franchiseReservation?db.doc('voiceAiFranchiseQuota/'+q.franchiseReservation.cycle):null;
@@ -168,7 +175,7 @@ async function generate(uid,id,res,admin=false){
    });
    fail('Permissão ou preço alterado antes da geração.',403);
   }
-  const opts=validateVoiceOptions(q.options);
+  const opts=validateVoiceOptions(q.options,{allowV4:currentRules.allowV4});
   const audio=await provider('/v1/text-to-speech/'+encodeURIComponent(q.voiceId)+'?output_format=mp3_44100_128',{text:q.text,model_id:opts.modelId,voice_settings:opts.voiceSettings,...(opts.languageCode?{language_code:opts.languageCode}:{})});
   if(!audio.headers.get('content-type')?.startsWith('audio/'))fail('Formato inesperado.',502);
   const bytes=Buffer.from(await audio.arrayBuffer());
@@ -192,7 +199,7 @@ const server=createServer(async(req,res)=>{
  try{
   const {uid,admin}=await session(req);
   if(req.url?.startsWith('/admin/clone/')&&!admin)fail('Somente ADM mestre.',403);
-  const data=await read(req,req.url==='/admin/clone/create'?12*1024*1024:16000);
+  const data=await read(req,req.url==='/admin/clone/create'?12*1024*1024:req.url==='/quote'&&admin?420000:16000);
   if(req.url==='/admin/clone/create')return send(res,200,await createClone(uid,data));
   if(req.url==='/admin/clone/publish')return send(res,200,await setClonePublication(uid,data));
   if(req.url==='/admin/clone/list'){
@@ -204,19 +211,19 @@ const server=createServer(async(req,res)=>{
    const list=await(await provider('/v2/voices?page_size=100')).json();
    const visible=[];
    for(const v of list.voices||[])if(await voiceUsable(v.voice_id))visible.push({id:v.voice_id,name:v.name,description:typeof v.description==='string'?v.description.slice(0,250):'',previewUrl:typeof v.preview_url==='string'?v.preview_url:null});
-   return send(res,200,{authorized:true,commercialReady:true,balance:await balance(uid),franchiseAllocation:franchiseAllocationView,voices:visible});
+   return send(res,200,{authorized:true,commercialReady:true,balance:await balance(uid),franchiseAllocation:franchiseAllocationView,modelAccess:{elevenV4:voiceV4Enabled&&(admin||isFranchise(profile)),adminUnlimited:admin,franchise:isFranchise(profile),v4MaxSeconds:admin?null:30,v4MaxChars:admin?100000:300},voices:visible});
   }
   if(req.url==='/quote'){
    const s=await subscription();
    const profile=(await account(uid).get()).data();
    if(!authorized(profile,Date.now(),admin))fail('Locução bloqueada pelo ADM.',403);
-   const text=validateText(data.text),voiceId=await validateVoice(data.voiceId),seconds=data.seconds,tariff=durationQuote(text,seconds,cfg),credits=tariff.credits,value=await balance(uid);
+   const modelId=data.modelId??'eleven_flash_v2_5',rules=quoteRules(modelId,admin,profile),text=validateText(data.text,{maxChars:rules.quote.maxChars}),voiceId=await validateVoice(data.voiceId),seconds=data.seconds,tariff=durationQuote(text,seconds,cfg,rules.quote),credits=tariff.credits,value=await balance(uid);
    let franchiseAllocationView=null;
    if(isFranchise(profile)){
     franchiseAllocationView=await db.runTransaction(async tx=>(await franchiseAllocation(tx,s,uid)).allocation,{readOnly:true});
     if(text.length>franchiseAllocationView.remaining)fail('Cota individual ou coletiva das franquias insuficiente.',409);
    }
-   const options=validateVoiceOptions(data),quoteId=randomUUID();
+   const options=validateVoiceOptions(data,{allowV4:rules.allowV4}),quoteId=randomUUID();
    await order(uid,quoteId).create({uid,text,voiceId,seconds,credits,options,state:'quoted',expiresAt:Date.now()+300000,createdAt:FieldValue.serverTimestamp()});
    return send(res,200,{quoteId,credits,seconds,maxChars:tariff.maxChars,balance:value,franchiseAllocation:franchiseAllocationView});
   }

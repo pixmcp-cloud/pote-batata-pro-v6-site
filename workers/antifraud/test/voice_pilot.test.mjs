@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createVoicePilot} from '../src/voice_pilot.mjs';
 import {PREVIEW_PHRASES,PREVIEW_MAX_CHARS,choosePreviewPhrase,PREVIEW_MAX,previewPath} from '../src/voice_preview.mjs';
-const uid='admin-test',root='users/'+uid,wp=root+'/aiWallet/main',voiceId='gOupLcAkjEnguROwi4oS',id='12345678-1234-4234-8234-123456789abc',env={VOICE_PILOT_ENABLED:'true',ENABLE_WRITES:'false',ELEVENLABS_API_KEY:'mock',FIREBASE_PROJECT_ID:'demo'};
+const uid='admin-test',root='users/'+uid,wp=root+'/aiWallet/main',voiceId='gOupLcAkjEnguROwi4oS',id='12345678-1234-4234-8234-123456789abc',env={VOICE_PILOT_ENABLED:'true',ENABLE_WRITES:'false',VOICE_V4_ENABLED:'false',ELEVENLABS_API_KEY:'mock',FIREBASE_PROJECT_ID:'demo'};
 const request=(route,body={},token='admin')=>new Request('https://example.com/voice/'+route,{method:'POST',headers:{Authorization:'Bearer '+token,Origin:'https://pixmcp-cloud.github.io'},body:JSON.stringify(body)});
 function setup({failAudio=false,verifyClone=false,customer=false,preflightQuota=false,sharedClone=false}={}){
- const docs=new Map([[root,{email:'pixmcp@gmail.com'}],[wp,{balance:10}]]);if(customer){docs.set('users/customer-test',{email:'other@example.org',license:{status:'active',kind:'pro',term:'month1',expiresAt:'2099-01-01T00:00:00Z'}});docs.set('users/customer-test/aiWallet/main',{balance:200});}let audioCalls=0,cloneCalls=0,subscriptionCalls=0;
+ const docs=new Map([[root,{email:'pixmcp@gmail.com'}],[wp,{balance:10}]]);if(customer){docs.set('users/customer-test',{email:'other@example.org',license:{status:'active',kind:'pro',term:'month1',expiresAt:'2099-01-01T00:00:00Z'}});docs.set('users/customer-test/aiWallet/main',{balance:200});}let audioCalls=0,cloneCalls=0,subscriptionCalls=0;const synthesisBodies=[];
  let tail=Promise.resolve();
  const repo=()=>({async transaction(){let release;const previous=tail;tail=new Promise(r=>release=r);await previous;let closed=false;const end=()=>{if(!closed){closed=true;release();}};return {async get(path){return docs.has(path)?{data:structuredClone(docs.get(path)),updateTime:'v'}:null},async activeFranchiseIds(){return [...docs.entries()].filter(([p,v])=>/^users\/[^/]+$/.test(p)&&v.franchise?.status==='active'&&v.franchise.brandId==='potebatata').map(([p])=>p.split('/')[1])},async commit(writes){for(const w of writes){if(w.precondition.exists===false&&docs.has(w.path))throw Error('exists');}for(const w of writes)docs.set(w.path,structuredClone(w.data));end();},async rollback(){end();}}}});
- const providerFetch=async(url,opts)=>{assert.equal(opts.redirect,'manual','Cloudflare Workers requires manual redirects');if(url.includes('/subscription')){subscriptionCalls++;return Response.json({tier:'starter',character_limit:40000,next_character_count_reset_unix:1800000000,character_count:preflightQuota&&subscriptionCalls===3?40000:0,max_credit_limit_extension:0,can_use_instant_voice_cloning:true});}if(url.includes('/voices?'))return Response.json({voices:[{voice_id:voiceId,category:'premade',name:'Darian'},{voice_id:'invalid/id',name:'Malformed'},...(sharedClone?[{voice_id:'maikon-verified',category:'cloned',name:'maikon'},{voice_id:'private-clone',category:'cloned',name:'Private'},{voice_id:'fake-maikon',category:'cloned',name:'Maikon'}]:[])]});if(url.endsWith('/v1/voices/add')){cloneCalls++;assert.equal(opts.method,'POST');assert.equal(opts.body.get('name'),'Locutor oficial');return Response.json({voice_id:'new-clone',requires_verification:verifyClone});}if(url.includes('/text-to-speech/')){audioCalls++;assert.equal(opts.method,'POST');if(url.includes('mp3_44100_64')){const body=JSON.parse(opts.body);assert.ok(PREVIEW_PHRASES.includes(body.text));assert.equal(body.language_code,'pt');}return failAudio?new Response('',{status:500}):new Response(new Uint8Array([73,68,51]),{headers:{'content-type':'audio/mpeg'}});}throw Error('unknown route');};
+ const providerFetch=async(url,opts)=>{assert.equal(opts.redirect,'manual','Cloudflare Workers requires manual redirects');if(url.includes('/subscription')){subscriptionCalls++;return Response.json({tier:'starter',character_limit:40000,next_character_count_reset_unix:1800000000,character_count:preflightQuota&&subscriptionCalls===3?40000:0,max_credit_limit_extension:0,can_use_instant_voice_cloning:true});}if(url.includes('/voices?'))return Response.json({voices:[{voice_id:voiceId,category:'premade',name:'Darian'},{voice_id:'invalid/id',name:'Malformed'},...(sharedClone?[{voice_id:'maikon-verified',category:'cloned',name:'maikon'},{voice_id:'private-clone',category:'cloned',name:'Private'},{voice_id:'fake-maikon',category:'cloned',name:'Maikon'}]:[])]});if(url.endsWith('/v1/voices/add')){cloneCalls++;assert.equal(opts.method,'POST');assert.equal(opts.body.get('name'),'Locutor oficial');return Response.json({voice_id:'new-clone',requires_verification:verifyClone});}if(url.includes('/text-to-speech/')){audioCalls++;assert.equal(opts.method,'POST');synthesisBodies.push(JSON.parse(opts.body));if(url.includes('mp3_44100_64')){const body=JSON.parse(opts.body);assert.ok(PREVIEW_PHRASES.includes(body.text));assert.equal(body.language_code,'pt');}return failAudio?new Response('',{status:500}):new Response(new Uint8Array([73,68,51]),{headers:{'content-type':'audio/mpeg'}});}throw Error('unknown route');};
  const handler=createVoicePilot({verify:async token=>({uid:token==='admin'?uid:'customer-test',email:token==='admin'?'pixmcp@gmail.com':'other@example.org',isAdmin:token==='admin'}),repo,providerFetch,uuid:()=>id,clock:()=>10000});
- return {docs,handler,calls:()=>audioCalls,cloneCalls:()=>cloneCalls};
+ return {docs,handler,calls:()=>audioCalls,cloneCalls:()=>cloneCalls,bodies:synthesisBodies};
 }
 test('authenticated pilot: server catalog, quote, one atomic debit, MP3 and no retry',async()=>{
  const {docs,handler,calls}=setup();
@@ -168,4 +168,43 @@ test('customer cached Portuguese preview reads v1/v2 without synthesis or debit'
  assert.equal((await handler(r({voiceId,text:'arbitrary'}),f)).status,400);
  assert.equal((await handler(request('preview',{voiceId},'customer'),f)).status,403);
  assert.equal(docs.get('users/customer-test/aiWallet/main').balance,200);assert.equal(calls(),0);
+});
+
+test('Eleven v4 is server-restricted to active franchise and ADM, with 30-second franchise cap',async()=>{
+ const pro=setup({customer:true}),flags={...env,VOICE_V4_ENABLED:'true',VOICE_CUSTOMER_PILOT_ENABLED:'true',VOICE_CUSTOMER_COMMERCIAL_APPROVED:'true',VOICE_CUSTOMER_UIDS:'customer-test',VOICE_CUSTOMER_VOICE_IDS:voiceId,VOICE_FRANCHISE_ENABLED:'true'};
+ const reqPro=(route,body={})=>request(route,body,'customer');
+ let st=await(await pro.handler(reqPro('status'),flags)).json();assert.equal(st.modelAccess.elevenV4,false);assert.equal(st.modelAccess.franchise,false);
+ const v4={modelId:'eleven_v4',languageCode:'pt',voiceSettings:{stability:.45,similarity_boost:.8}};
+ assert.equal((await pro.handler(reqPro('quote',{voiceId,text:'Teste',seconds:15,...v4}),flags)).status,403);
+ assert.equal((await pro.handler(reqPro('quote',{voiceId,text:'Teste',seconds:15}),flags)).status,200);
+ const {docs,handler,calls,bodies}=setup({customer:true});docs.set('users/customer-test',{email:'other@example.org',franchise:{status:'active',brandId:'potebatata'}});
+ const franchiseFlags={...flags,VOICE_CUSTOMER_PILOT_ENABLED:'false',VOICE_CUSTOMER_COMMERCIAL_APPROVED:'false',VOICE_CUSTOMER_UIDS:''};
+ const req=(route,body={})=>request(route,body,'customer');
+ st=await(await handler(req('status'),franchiseFlags)).json();assert.equal(st.modelAccess.elevenV4,true);assert.equal(st.modelAccess.v4MaxSeconds,30);assert.equal(st.modelAccess.v4MaxChars,300);
+ assert.equal((await handler(req('quote',{voiceId,text:'x'.repeat(301),seconds:30,...v4}),franchiseFlags)).status,400);
+ assert.equal((await handler(req('quote',{voiceId,text:'x'.repeat(300),seconds:45,...v4}),franchiseFlags)).status,400);
+ const qr=await handler(req('quote',{voiceId,text:'x'.repeat(300),seconds:30,...v4}),franchiseFlags),q=await qr.json();assert.equal(qr.status,200);assert.equal(q.credits,2);assert.equal(q.seconds,30);
+ const r=await handler(req('generate',{quoteId:q.quoteId}),franchiseFlags);assert.equal(r.status,200);assert.equal(calls(),1);
+ assert.equal(bodies[0].model_id,'eleven_v4');assert.deepEqual(Object.keys(bodies[0].voice_settings).sort(),['similarity_boost','stability']);
+ assert.equal(docs.get('users/customer-test/aiWallet/main').balance,198);
+ assert.equal(docs.get('voiceAiFranchiseQuota/1800000000').used,300);
+ assert.equal(calls(),1);
+});
+test('ADM Eleven v4 has no 30-second ceiling but retains wallet and provider limits',async()=>{
+ const {docs,handler,calls,bodies}=setup();
+ const flags={...env,VOICE_V4_ENABLED:'true'};
+ const st=await(await handler(request('status'),flags)).json();
+ assert.equal(st.modelAccess.elevenV4,true);assert.equal(st.modelAccess.adminUnlimited,true);
+ const text='x'.repeat(1000),seconds=100,v4={modelId:'eleven_v4',languageCode:'pt',voiceSettings:{stability:.5,similarity_boost:.75}};
+ const q=await(await handler(request('quote',{voiceId,text,seconds,...v4}),flags)).json();assert.equal(q.credits,7);assert.equal(q.seconds,100);
+ assert.equal((await handler(request('generate',{quoteId:q.quoteId}),flags)).status,200);
+ assert.equal(calls(),1);assert.equal(bodies[0].model_id,'eleven_v4');assert.deepEqual(Object.keys(bodies[0].voice_settings).sort(),['similarity_boost','stability']);assert.equal(docs.get(wp).balance,3);
+ const tooLong=await handler(request('quote',{voiceId,text:'x'.repeat(100001),seconds:10001,...v4}),flags);assert.equal(tooLong.status,400);
+ assert.equal(calls(),1);
+});
+test('Eleven v4 remains closed when the explicit server flag is off, including ADM',async()=>{
+ const {handler,calls}=setup();
+ const v4={modelId:'eleven_v4',languageCode:'pt',voiceSettings:{stability:.5,similarity_boost:.75}};
+ assert.equal((await handler(request('quote',{voiceId,text:'Teste',seconds:15,...v4}),env)).status,403);
+ assert.equal(calls(),0);
 });

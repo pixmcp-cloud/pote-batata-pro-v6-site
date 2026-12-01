@@ -9,6 +9,11 @@ const origins=new Set(['https://pdv.livresom.com','https://potobatata-b71f3.web.
 const validVoiceId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(id);
 const cfg={commercialApproved:true,licensedTiers:['starter'],providerMicroBrlPer1000:1500000,creditMicroBrl:1100000};
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{publicStatus:status});};
+ function quoteRules(modelId,actor,franchise,env){
+  const v4=modelId==='eleven_v4',enabled=env.VOICE_V4_ENABLED==='true';
+  if(v4&&(!enabled||(!actor.admin&&!franchise)))fail('Eleven v4 exclusivo para Franquia ativa e ADM.',403);
+  return {allowV4:v4&&enabled&&(actor.admin||franchise),quote:{adminUnlimited:v4&&actor.admin,maxSeconds:v4&&franchise&&!actor.admin?30:75,maxChars:v4?(actor.admin?100000:300):777,costMultiplier:v4?2:1}};
+ }
 const put=(path,data,previous,serverTimestamps=[])=>({path,data,precondition:previous?{updateTime:previous.updateTime}:{exists:false},serverTimestamps});
 export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFirestoreRepository(env,{requestFetch:(...args)=>globalThis.fetch(...args)}),serviceToken=serviceAccessToken,providerFetch=(...args)=>globalThis.fetch(...args),clock=()=>Date.now(),uuid=()=>crypto.randomUUID()}={}){
  async function provider(env,path,body){
@@ -184,10 +189,12 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
    let user;try{user=await verify(token.slice(7),env.FIREBASE_PROJECT_ID)}catch{fail('Sessão inválida.',401)}
    if(!user||!/^[A-Za-z0-9:_-]{1,128}$/.test(user.uid))fail('Sessao invalida.',401);
    const actor={admin:user.isAdmin===true&&user.email==='pixmcp@gmail.com',franchiseEnabled:env.VOICE_FRANCHISE_ENABLED==='true'};
-   if(!actor.admin&&(!await customerScope(env,user)||!['/voice/status','/voice/quote','/voice/generate','/voice/preview/cached'].includes(route)))fail('Homologacao exclusiva do ADM; acesso comercial ainda nao liberado.',403);
-   if(!actor.admin)await transaction(env,t=>profile(t,user.uid,actor));
+   if(!actor.admin){
+    const scopedProfile=await transaction(env,t=>profile(t,user.uid,actor)),franchise=isFranchise(scopedProfile.data);
+    if((!franchise&&!await customerScope(env,user))||!['/voice/status','/voice/quote','/voice/generate','/voice/preview/cached'].includes(route))fail('Acesso comercial nao liberado para esta conta.',403);
+   }
    const cloneUpload=route==='/voice/admin/clone/create';
-   const maxBytes=cloneUpload?12*1024*1024:16000;
+   const maxBytes=cloneUpload?12*1024*1024:route==='/voice/quote'&&actor.admin?420000:16000;
    if(Number(req.headers.get('Content-Length')||0)>maxBytes)fail('Pedido muito grande.',413);
    const bodyText=await req.text();if(bodyText.length>maxBytes)fail('Pedido muito grande.',413);
    let body;try{body=JSON.parse(bodyText||'{}')}catch{fail('JSON inválido.')}
@@ -209,19 +216,20 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
    }
    if(route==='/voice/status'){
     const s=await subscription(env),catalog=await actorVoices(env,actor);
-    const availability=await transaction(env,async t=>{const p=await profile(t,uid,actor);const w=await wallet(t,uid),lock=await t.get('voicePilotOperations/active');const q=isFranchise(p.data)?(await franchiseAllocation(t,s,uid)).allocation:null;return {balance:w.data.balance,franchiseAllocation:q,serviceState:lock?.data?.state==='reconcile'?'reconcile':lock?.data?.state==='reserved'?'busy':'ready'};});
-    return json({authorized:true,commercialReady:true,pilot:actor.admin,...availability,voices:catalog,providerRemaining:s.character_limit-s.character_count});
+    const availability=await transaction(env,async t=>{const p=await profile(t,uid,actor);const w=await wallet(t,uid),lock=await t.get('voicePilotOperations/active');const q=isFranchise(p.data)?(await franchiseAllocation(t,s,uid)).allocation:null;return {balance:w.data.balance,franchiseAllocation:q,franchise:isFranchise(p.data),serviceState:lock?.data?.state==='reconcile'?'reconcile':lock?.data?.state==='reserved'?'busy':'ready'};});
+    return json({authorized:true,commercialReady:true,pilot:actor.admin,...availability,modelAccess:{elevenV4:env.VOICE_V4_ENABLED==='true'&&(actor.admin||availability.franchise),adminUnlimited:actor.admin,franchise:availability.franchise,v4MaxSeconds:actor.admin?null:30,v4MaxChars:actor.admin?100000:300},voices:catalog,providerRemaining:s.character_limit-s.character_count});
    }
    if(route==='/voice/quote'){
-    let text,options,tariff;const voiceId=body.voiceId,seconds=body.seconds;
-    try{text=validateText(body.text);options=validateVoiceOptions(body);tariff=durationQuote(text,seconds,cfg);}catch(e){fail(e.message,400);}
+    let text,options,tariff;const voiceId=body.voiceId,seconds=body.seconds,modelId=body.modelId??'eleven_flash_v2_5';
+    const currentProfile=await transaction(env,t=>profile(t,uid,actor)),franchise=isFranchise(currentProfile.data),rules=quoteRules(modelId,actor,franchise,env);
+    try{text=validateText(body.text,{maxChars:rules.quote.maxChars});options=validateVoiceOptions(body,{allowV4:rules.allowV4});tariff=durationQuote(text,seconds,cfg,rules.quote);}catch(e){fail(e.message,400);}
     if(!validVoiceId(voiceId))fail('Voz não autorizada.',403);
     const s=await subscription(env);
     if(s.character_limit-s.character_count<text.length)fail('Cota insuficiente.',423);
     if(!(await actorVoices(env,actor)).some(v=>v.id===voiceId))fail('Voz não disponível.',423);
     const id=uuid(),expiresAt=clock()+300000,path=base+'/voiceAiOrders/'+id;
     const view=await transaction(env,async t=>{const p=await profile(t,uid,actor);const w=await wallet(t,uid);if(w.data.balance<tariff.credits)fail('Saldo insuficiente.',409);const f=isFranchise(p.data)?await franchiseAllocation(t,s,uid):null;if(f&&text.length>f.allocation.remaining)fail('Cota individual ou coletiva insuficiente.',409);await t.commit([put(path,{uid,text,voiceId,seconds,options,credits:tariff.credits,state:'quoted',expiresAt},null,['createdAt'])]);return {balance:w.data.balance,franchiseAllocation:f?.allocation||null};});
-    return json({quoteId:id,credits:tariff.credits,seconds,maxChars:tariff.maxChars,...view});
+    return json({quoteId:id,credits:tariff.credits,seconds,maxChars:tariff.maxChars,modelId,...view});
    }
    if(route==='/voice/generate'){
     const id=body.quoteId;if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))fail('Cotação inválida.');
@@ -230,10 +238,11 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
     const q=await transaction(env,async t=>{
      const p=await profile(t,uid,actor),w=await wallet(t,uid),order=await t.get(path),lock=await t.get(lockPath);
      const data=order?.data;
-     if(!canReserve({profile:p.data,commercial:true,quote:data,balance:w.data.balance,uid,now:clock(),admin:actor.admin}))fail('Cotação expirada, usada ou saldo insuficiente.',409);
-     if(lock?.data?.state==='reserved'||lock?.data?.state==='reconcile')fail('Há geração em andamento ou pendente de conciliação.',409);
-     if(durationQuote(data.text,data.seconds,cfg).credits!==data.credits||!catalog.some(v=>v.id===data.voiceId)||s.character_limit-s.character_count<data.text.length)fail('Cotação ou cota alterada.',409);
-     validateVoiceOptions(data.options);
+     if(!canReserve({profile:p.data,commercial:true,quote:data,balance:w.data.balance,uid,now:clock(),admin:actor.admin}))fail('Cota expirou, foi usada ou saldo insuficiente.',409);
+     const franchiseUser=isFranchise(p.data),rules=quoteRules(data.options?.modelId??'eleven_flash_v2_5',actor,franchiseUser,env);
+     if(lock?.data?.state==='reserved'||lock?.data?.state==='reconcile')fail('Ha geracao em andamento ou pendente de conciliacao.',409);
+     if(durationQuote(data.text,data.seconds,cfg,rules.quote).credits!==data.credits||!catalog.some(v=>v.id===data.voiceId)||s.character_limit-s.character_count<data.text.length)fail('Cotacao ou cota alterada.',409);
+     validateVoiceOptions(data.options,{allowV4:rules.allowV4});
      const f=isFranchise(p.data)?await franchiseAllocation(t,s,uid):null;
      if(f&&data.text.length>f.allocation.remaining)fail('Cota individual ou coletiva insuficiente.',409);
      const franchiseReservation=f?{cycle:f.quota.cycle,requested:data.text.length}:null;
@@ -241,14 +250,16 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
 
      const debitId='voice-'+id+'-debit',before=w.data.balance,after=before-data.credits;
      await t.commit([put(wp,{balance:after,lastEventId:debitId},w),put(wp+'/entries/'+debitId,{kind:'voice_debit',before,after,delta:-data.credits,reason:actor.admin?'Reserva de locução ADM':'Reserva de locução QA',actorUid:uid},null,['at']),put(path,{...data,state:'reserved',reservedAt:clock(),franchiseReservation},order),put(lockPath,{state:'reserved',quoteId:id,uid},lock),...quotaWrites]);
-     return {...data,franchiseReservation};
+     return {...data,franchiseReservation,v4Allowed:actor.admin||franchiseUser};
     });
     let synthesisStarted=false;
     try{
-     const opts=validateVoiceOptions(q.options);
+     const opts=validateVoiceOptions(q.options,{allowV4:q.v4Allowed&&env.VOICE_V4_ENABLED==='true'});
      // Fresh quota under reservation lock; no synthesis before this check.
      const fresh=await subscription(env);
      if((q.franchiseReservation&&franchiseQuota(fresh).cycle!==q.franchiseReservation.cycle)||fresh.character_limit-fresh.character_count<q.text.length)fail('Cota insuficiente.',423);
+     const currentProfile=await transaction(env,t=>profile(t,uid,actor)),currentRules=quoteRules(opts.modelId,actor,isFranchise(currentProfile.data),env);
+     if(opts.modelId==='eleven_v4'&&!currentRules.allowV4)fail('Acesso Eleven v4 foi revogado antes da sintese.',403);
      synthesisStarted=true;
      const audio=await provider(env,'/v1/text-to-speech/'+encodeURIComponent(q.voiceId)+'?output_format=mp3_44100_128',{text:q.text,model_id:opts.modelId,voice_settings:opts.voiceSettings,...(opts.languageCode?{language_code:opts.languageCode}:{})});
      if(!audio.headers.get('Content-Type')?.startsWith('audio/'))fail('Formato inesperado.',502);
