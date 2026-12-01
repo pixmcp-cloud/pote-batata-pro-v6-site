@@ -114,7 +114,7 @@ function refreshIdentity(){
  const topLogo=$("poteHeadLogo"),topName=$("poteHeadName"),topSub=$("poteHeadSubtitle");
  if(topLogo&&topLogo.dataset?.headerMenu!=="true")topLogo.src=isBranded?"./assets/pote-logo-original.jpg":(brand.logoUrl||GENERIC_LOGO);
  const favicon=document.querySelector('link[rel="icon"]');
- if(favicon)favicon.href="./assets/brand/pdv-icon.svg?v=nucleobit-20261201";
+ if(favicon)favicon.href="./assets/brand/pdv-icon.svg?v=nucleobit-nb-20261201";
  const registeredCompany=String(brand.name||"").trim();
  const companyName=isBranded&&(!registeredCompany||registeredCompany.toLowerCase()==="meu negócio")?"Potê Batata":registeredCompany||"Meu Negócio";
  if(topName)topName.textContent=companyName;

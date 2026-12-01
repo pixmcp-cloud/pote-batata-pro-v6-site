@@ -75,10 +75,10 @@ color:#ffe0a6;padding:8px 10px;cursor:pointer}
 HEAD_ASSETS = (
     '<script src="./finance_core.js?v=core-20261116"></script>'
     '<link rel="stylesheet" href="./franchise_shopping_list.css?v=shopping-close-20261118">'
-    '<link rel="icon" href="./assets/brand/pdv-64.png?v=nucleobit-20261201" type="image/png" sizes="64x64">'
-    '<link rel="icon" href="./assets/brand/pdv-icon.svg?v=nucleobit-20261201" type="image/svg+xml">'
-    '<link rel="apple-touch-icon" href="./assets/brand/pdv-180.png?v=nucleobit-20261201" sizes="180x180">'
-    '<link rel="manifest" href="./assets/brand/manifest.webmanifest?v=nucleobit-20261201">'
+    '<link rel="icon" href="./assets/brand/pdv-64.png?v=nucleobit-nb-20261201" type="image/png" sizes="64x64">'
+    '<link rel="icon" href="./assets/brand/pdv-icon.svg?v=nucleobit-nb-20261201" type="image/svg+xml">'
+    '<link rel="apple-touch-icon" href="./assets/brand/pdv-180.png?v=nucleobit-nb-20261201" sizes="180x180">'
+    '<link rel="manifest" href="./assets/brand/manifest.webmanifest?v=nucleobit-nb-20261201">'
     '<meta name="theme-color" content="#090a0b">'
     '<meta name="description" content="PDV NÚCLEOBIT: gestão de vendas, estoque, pedidos e financeiro.">'
     '<meta property="og:type" content="website">'
@@ -87,11 +87,11 @@ HEAD_ASSETS = (
     '<meta property="og:title" content="PDV NÚCLEOBIT">'
     '<meta property="og:description" content="Gestão de vendas, estoque, pedidos e financeiro em um só lugar.">'
     '<meta property="og:url" content="https://nucleobit.com.br/">'
-    '<meta property="og:image" content="https://nucleobit.com.br/assets/brand/pdv-share.jpg">'
+    '<meta property="og:image" content="https://nucleobit.com.br/assets/brand/pdv-share.jpg?v=nucleobit-nb-20261201">'
     '<meta property="og:image:type" content="image/jpeg">'
     '<meta property="og:image:width" content="1200">'
     '<meta property="og:image:height" content="630">'
-    '<meta property="og:image:alt" content="Emblema preto metálico PDV NÚCLEOBIT">'
+    '<meta property="og:image:alt" content="Monograma NB azul, preto e dourado do PDV NÚCLEOBIT">'
     '<meta name="twitter:card" content="summary_large_image">'
 
     '<link rel="stylesheet" href="./mobile.css?v=header-sync-20261116">'
@@ -125,7 +125,7 @@ once("</head>", head + HEAD_ASSETS + "</head>")
 
 gate = """<div id="poteAuthGate" role="dialog" aria-modal="true" aria-label="Entrar no PDV NÚCLEOBIT">
  <div class="pote-login-card">
-  <div class="pote-brand-logo"><img src="./assets/brand/pdv-icon.svg?v=nucleobit-20261201" alt="PDV NÚCLEOBIT"></div><h1>PDV NÚCLEOBIT</h1><p>Todos os segmentos. Uma única plataforma.</p>
+  <div class="pote-brand-logo"><img src="./assets/brand/pdv-icon.svg?v=nucleobit-nb-20261201" alt="PDV NÚCLEOBIT"></div><h1>PDV NÚCLEOBIT</h1><p>Todos os segmentos. Uma única plataforma.</p>
   <p>Entre com sua conta Google para acessar seu espaço de receitas, preços, pedidos e estoque.</p>
   <button id="poteGoogleLogin" type="button">Entrar com Google</button>
   <div id="poteLoginMessage" role="status">Preparando autenticação...</div>
@@ -382,10 +382,10 @@ BODY_ASSETS = (
     '<link rel="stylesheet" href="./company_pdv_polish.css?v=company-pdv-20261117">'
     '<link rel="stylesheet" href="./premium_motion.css?v=premium-motion-20261117">'
     '<script defer src="./premium_motion.js?v=premium-motion-20261117"></script>'
-    '<link rel="stylesheet" href="./creative_studio.css?v=voice-studio-20261126-favorites-pt-nucleobit-20261201">'
-    '<script src="./creative_studio.js?v=voice-studio-20261126-favorites-pt-nucleobit-20261201"></script>'
+    '<link rel="stylesheet" href="./creative_studio.css?v=voice-studio-20261126-favorites-pt-nucleobit-nb-20261201">'
+    '<script src="./creative_studio.js?v=voice-studio-20261126-favorites-pt-nucleobit-nb-20261201"></script>'
     '<script src="./creative_prompt.js?v=prompt-v5-20261117"></script>'
-    '<script type="module" src="./voice_ai.js?v=voice-studio-20261126-favorites-pt-nucleobit-20261201"></script>'
+    '<script type="module" src="./voice_ai.js?v=voice-studio-20261126-favorites-pt-nucleobit-nb-20261201"></script>'
 )
 once("</body>", BODY_ASSETS + "</body>")
 # Identidade neutra no login; conta mestre recupera a marca ao entrar.

@@ -329,12 +329,10 @@ document.body.append(universe);
 const u=id=>universe.querySelector('#'+id);
 // Original vector artwork: ridged gold edge, holographic face and stacked coins.
 const coin=(tier,prefix='pack'+tier)=>{
- const n=[1,2,3,5,7,10][tier],id='iau-'+prefix;
- const stack=Array.from({length:n-1},(_,j)=>{
-  const x=47+(j%3)*34,y=104-Math.floor(j/3)*13;
-  return '<g transform="translate('+x+' '+y+')"><ellipse cy="7" rx="27" ry="10" fill="url(#'+id+'-edge)" stroke="#d9a34b"/><rect x="-27" y="0" width="54" height="8" fill="url(#'+id+'-edge)"/><ellipse rx="27" ry="10" fill="url(#'+id+'-face)" stroke="#ffe2a2" stroke-width="1.8"/><ellipse rx="21" ry="7" fill="none" stroke="#e078ff" opacity=".75"/></g>';
- }).join('');
- return '<svg class="iau-coin-art" viewBox="0 0 180 132" aria-hidden="true"><defs><linearGradient id="'+id+'-edge"><stop stop-color="#663507"/><stop offset=".23" stop-color="#f4cb73"/><stop offset=".43" stop-color="#7f420e"/><stop offset=".65" stop-color="#ffdc83"/><stop offset="1" stop-color="#7b3c19"/></linearGradient><radialGradient id="'+id+'-face" cx=".28" cy=".22" r=".86"><stop stop-color="#765df4"/><stop offset=".42" stop-color="#251651"/><stop offset=".8" stop-color="#130c2d"/><stop offset="1" stop-color="#30267b"/></radialGradient><linearGradient id="'+id+'-rim" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#00e8ff"/><stop offset=".35" stop-color="#9868ff"/><stop offset=".65" stop-color="#f853ed"/><stop offset="1" stop-color="#ffd789"/></linearGradient></defs><ellipse cx="90" cy="116" rx="69" ry="9" fill="none" stroke="#00deff" opacity=".52"/>'+stack+'<g transform="translate('+ (n===1?90:109)+' 63) rotate(-17)"><ellipse cx="5" cy="5" rx="38" ry="48" fill="url(#'+id+'-edge)" stroke="#f8d27b" stroke-width="2"/><ellipse rx="38" ry="48" fill="url(#'+id+'-face)" stroke="#ffe19a" stroke-width="3"/><ellipse rx="33" ry="43" fill="none" stroke="url(#'+id+'-rim)" stroke-width="5"/><ellipse rx="28" ry="37" fill="none" stroke="#b79dff" stroke-dasharray="1 5" stroke-width="2"/><ellipse rx="23" ry="31" fill="none" stroke="#9774e2" opacity=".5"/><text y="9" text-anchor="middle" fill="#f7d8ff" stroke="#c490ff" stroke-width=".6" font-family="system-ui,sans-serif" font-size="29" font-weight="900">IA</text><path d="M-24 -31Q-10 -45 6 -43" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".8"/></g></svg>';
+ const n=[1,2,3,5,7,10][tier];
+ const art='./assets/brand/ia-coin-nb.png?v=nucleobit-nb-20261201';
+ const stack=Array.from({length:n-1},(_,j)=>'<image href="'+art+'" x="'+(18+(j%3)*24)+'" y="'+(66-Math.floor(j/3)*12)+'" width="56" height="56"/>').join('');
+ return '<svg class="iau-coin-art" viewBox="0 0 180 132" aria-hidden="true">'+stack+'<image href="'+art+'" x="'+(n===1?33:64)+'" y="6" width="114" height="114"/></svg>';
 };
 u('iauWalletArt').innerHTML=coin(3,'wallet');
 u('iauPackages').innerHTML=packages.map(([amount,cents],i)=>'<article class="iau-pack" data-tier="'+i+'"><div class="iau-coins">'+coin(i)+'</div><div class="iau-amount"><strong>'+amount+'</strong> <span>IA COIN</span></div><b>'+brl(cents)+'</b><button type="button" data-package="'+i+'"><span aria-hidden="true">＋</span> Comprar</button></article>').join('');

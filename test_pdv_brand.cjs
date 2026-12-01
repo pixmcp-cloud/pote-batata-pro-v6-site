@@ -11,18 +11,18 @@ const share=present('pdv-share.jpg');
 assert(share[0]===255 && share[1]===216,'OG preview must be JPEG');
 assert(share.length < 400000,'Keep WhatsApp preview economical in size');
 const svg=present('pdv-icon.svg').toString('utf8');
-assert(svg.includes('>PDV</text>') && svg.includes('>NÚCLEOBIT</text>'));
+assert(svg.includes('data:image/png;base64,') && svg.includes('NB aprovado'));
 const manifest=JSON.parse(present('manifest.webmanifest'));
 assert.equal(manifest.short_name,'PDV NÚCLEOBIT');
 assert.equal(manifest.display,'standalone');
 assert.equal(manifest.icons.length,2);
 for(const [token,what] of [
- ['href="./assets/brand/pdv-64.png?v=nucleobit-20261201"','favicon'],
- ['href="./assets/brand/pdv-icon.svg?v=nucleobit-20261201"','SVG favicon'],
- ['href="./assets/brand/pdv-180.png?v=nucleobit-20261201"','iOS icon'],
- ['href="./assets/brand/manifest.webmanifest?v=nucleobit-20261201"','app manifest'],
+ ['href="./assets/brand/pdv-64.png?v=nucleobit-nb-20261201"','favicon'],
+ ['href="./assets/brand/pdv-icon.svg?v=nucleobit-nb-20261201"','SVG favicon'],
+ ['href="./assets/brand/pdv-180.png?v=nucleobit-nb-20261201"','iOS icon'],
+ ['href="./assets/brand/manifest.webmanifest?v=nucleobit-nb-20261201"','app manifest'],
  ['property="og:title" content="PDV NÚCLEOBIT"','WhatsApp title'],
- ['property="og:image" content="https://nucleobit.com.br/assets/brand/pdv-share.jpg"','WhatsApp preview'],
+ ['property="og:image" content="https://nucleobit.com.br/assets/brand/pdv-share.jpg?v=nucleobit-nb-20261201"','WhatsApp preview'],
  ['property="og:image:width" content="1200"','WhatsApp image dimensions'],
  ['property="og:image:height" content="630"','WhatsApp image dimensions'],
  ['content="https://nucleobit.com.br/"','custom domain'],
