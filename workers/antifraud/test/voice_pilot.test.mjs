@@ -4,12 +4,12 @@ import {createVoicePilot} from '../src/voice_pilot.mjs';
 import {PREVIEW_PHRASES,PREVIEW_MAX_CHARS,choosePreviewPhrase,PREVIEW_MAX,previewPath} from '../src/voice_preview.mjs';
 const uid='admin-test',root='users/'+uid,wp=root+'/aiWallet/main',voiceId='gOupLcAkjEnguROwi4oS',id='12345678-1234-4234-8234-123456789abc',env={VOICE_PILOT_ENABLED:'true',ENABLE_WRITES:'false',ELEVENLABS_API_KEY:'mock',FIREBASE_PROJECT_ID:'demo'};
 const request=(route,body={},token='admin')=>new Request('https://example.com/voice/'+route,{method:'POST',headers:{Authorization:'Bearer '+token,Origin:'https://pixmcp-cloud.github.io'},body:JSON.stringify(body)});
-function setup({failAudio=false,verifyClone=false}={}){
- const docs=new Map([[root,{email:'pixmcp@gmail.com'}],[wp,{balance:10}]]);let audioCalls=0,cloneCalls=0;
+function setup({failAudio=false,verifyClone=false,customer=false,preflightQuota=false}={}){
+ const docs=new Map([[root,{email:'pixmcp@gmail.com'}],[wp,{balance:10}]]);if(customer){docs.set('users/customer-test',{email:'other@example.org',license:{status:'active',kind:'pro',term:'month1',expiresAt:'2099-01-01T00:00:00Z'}});docs.set('users/customer-test/aiWallet/main',{balance:200});}let audioCalls=0,cloneCalls=0,subscriptionCalls=0;
  let tail=Promise.resolve();
  const repo=()=>({async transaction(){let release;const previous=tail;tail=new Promise(r=>release=r);await previous;let closed=false;const end=()=>{if(!closed){closed=true;release();}};return {async get(path){return docs.has(path)?{data:structuredClone(docs.get(path)),updateTime:'v'}:null},async commit(writes){for(const w of writes){if(w.precondition.exists===false&&docs.has(w.path))throw Error('exists');}for(const w of writes)docs.set(w.path,structuredClone(w.data));end();},async rollback(){end();}}}});
- const providerFetch=async(url,opts)=>{assert.equal(opts.redirect,'manual','Cloudflare Workers requires manual redirects');if(url.includes('/subscription'))return Response.json({tier:'starter',character_limit:40000,character_count:0,max_credit_limit_extension:0,can_use_instant_voice_cloning:true});if(url.includes('/voices?'))return Response.json({voices:[{voice_id:voiceId,name:'Darian'},{voice_id:'invalid/id',name:'Malformed'}]});if(url.endsWith('/v1/voices/add')){cloneCalls++;assert.equal(opts.method,'POST');assert.equal(opts.body.get('name'),'Locutor oficial');return Response.json({voice_id:'new-clone',requires_verification:verifyClone});}if(url.includes('/text-to-speech/')){audioCalls++;assert.equal(opts.method,'POST');if(url.includes('mp3_44100_64')){const body=JSON.parse(opts.body);assert.ok(PREVIEW_PHRASES.includes(body.text));assert.equal(body.language_code,'pt');}return failAudio?new Response('',{status:500}):new Response(new Uint8Array([73,68,51]),{headers:{'content-type':'audio/mpeg'}});}throw Error('unknown route');};
- const handler=createVoicePilot({verify:async token=>({uid,email:token==='admin'?'pixmcp@gmail.com':'other@example.org',isAdmin:token==='admin'}),repo,providerFetch,uuid:()=>id,clock:()=>10000});
+ const providerFetch=async(url,opts)=>{assert.equal(opts.redirect,'manual','Cloudflare Workers requires manual redirects');if(url.includes('/subscription')){subscriptionCalls++;return Response.json({tier:'starter',character_limit:40000,character_count:preflightQuota&&subscriptionCalls===3?40000:0,max_credit_limit_extension:0,can_use_instant_voice_cloning:true});}if(url.includes('/voices?'))return Response.json({voices:[{voice_id:voiceId,name:'Darian'},{voice_id:'invalid/id',name:'Malformed'}]});if(url.endsWith('/v1/voices/add')){cloneCalls++;assert.equal(opts.method,'POST');assert.equal(opts.body.get('name'),'Locutor oficial');return Response.json({voice_id:'new-clone',requires_verification:verifyClone});}if(url.includes('/text-to-speech/')){audioCalls++;assert.equal(opts.method,'POST');if(url.includes('mp3_44100_64')){const body=JSON.parse(opts.body);assert.ok(PREVIEW_PHRASES.includes(body.text));assert.equal(body.language_code,'pt');}return failAudio?new Response('',{status:500}):new Response(new Uint8Array([73,68,51]),{headers:{'content-type':'audio/mpeg'}});}throw Error('unknown route');};
+ const handler=createVoicePilot({verify:async token=>({uid:token==='admin'?uid:'customer-test',email:token==='admin'?'pixmcp@gmail.com':'other@example.org',isAdmin:token==='admin'}),repo,providerFetch,uuid:()=>id,clock:()=>10000});
  return {docs,handler,calls:()=>audioCalls,cloneCalls:()=>cloneCalls};
 }
 test('authenticated pilot: server catalog, quote, one atomic debit, MP3 and no retry',async()=>{
@@ -64,4 +64,50 @@ test('official domain preflight preserves authentication and rejects foreign ori
  assert.equal((await handler(new Request('https://example.com/voice/status',{method:'OPTIONS',headers:{Origin:'https://nucleobit.com'}}),env)).status,403);
  const noAuth=await handler(new Request('https://example.com/voice/status',{method:'POST',headers:{Origin:'https://nucleobit.com.br'}}),env);
  assert.equal(noAuth.status,401);assert.equal(calls(),0);
+});
+
+
+test('customer canary is opt-in, restricted to named PRO user and vetted voice, debits once',async()=>{
+ const {docs,handler,calls}=setup({customer:true});
+ const envQA={...env,VOICE_CUSTOMER_PILOT_ENABLED:'true',VOICE_CUSTOMER_COMMERCIAL_APPROVED:'true',VOICE_CUSTOMER_UIDS:'customer-test',VOICE_CUSTOMER_VOICE_IDS:voiceId};
+ const req=(route,body={})=>request(route,body,'customer');
+ const base='users/customer-test',wallet=base+'/aiWallet/main';
+ assert.equal((await handler(req('status'),env)).status,403);
+ assert.equal((await handler(req('status'),{...envQA,VOICE_CUSTOMER_UIDS:'other'})).status,403);
+ assert.equal((await handler(req('status'),{...envQA,VOICE_CUSTOMER_COMMERCIAL_APPROVED:'false'})).status,403);
+ const status=await (await handler(req('status'),envQA)).json();
+ assert.equal(status.balance,200);assert.equal(status.pilot,false);assert.equal(status.voices.length,1);
+ assert.equal((await handler(req('preview',{voiceId}),envQA)).status,403);
+ assert.equal((await handler(req('admin/clone/list'),envQA)).status,403);
+ assert.equal((await handler(req('quote',{voiceId:'other-voice',text:'Teste',seconds:15}),envQA)).status,423);
+ assert.equal(calls(),0);
+ const q=await(await handler(req('quote',{voiceId,text:'Aqui, a magia acontece!',seconds:15}),envQA)).json();
+ assert.equal(q.credits,1);assert.equal(docs.get(wallet).balance,200);
+ const [a,b]=await Promise.all([handler(req('generate',{quoteId:q.quoteId}),envQA),handler(req('generate',{quoteId:q.quoteId}),envQA)]);
+ assert.deepEqual([a.status,b.status].sort(),[200,409]);assert.equal(calls(),1);assert.equal(docs.get(wallet).balance,199);assert.equal(docs.get(wp).balance,10);
+ const profile=docs.get(base);docs.set(base,{...profile,accessPolicy:{voiceAiEnabled:false}});
+ assert.equal((await handler(req('status'),envQA)).status,403);
+ docs.set(base,{...profile,license:{...profile.license,expiresAt:'1970-01-01T00:00:01Z'}});
+ assert.equal((await handler(req('status'),envQA)).status,403);
+ docs.set(base,{...profile,franchise:{status:'active',brandId:'potebatata'}});
+ assert.equal((await handler(req('status'),envQA)).status,403);
+ assert.equal(calls(),1);
+});
+
+test('fresh quota preflight rejects before synthesis and returns reserved coins exactly once',async()=>{
+ const {docs,handler,calls}=setup({preflightQuota:true});
+ const quote=await handler(request('quote',{voiceId,text:'Teste',seconds:15}),env);assert.equal(quote.status,200);
+ const r=await handler(request('generate',{quoteId:id}),env);assert.equal(r.status,423);
+ assert.equal(calls(),0);assert.equal(docs.get(wp).balance,10);
+ assert.equal(docs.get(root+'/voiceAiOrders/'+id).state,'preflight_rejected');
+ assert.equal(docs.get(wp+'/entries/voice-'+id+'-preflight-refund').delta,1);
+ assert.equal(docs.get('voicePilotOperations/active').state,'completed');
+ assert.equal((await handler(request('generate',{quoteId:id}),env)).status,409);
+ assert.equal(calls(),0);assert.equal(docs.get(wp).balance,10);
+});
+test('status reports reconciliation instead of implying ready',async()=>{
+ const {docs,handler,calls}=setup();
+ docs.set('voicePilotOperations/active',{state:'reconcile',uid:'other'});
+ const r=await handler(request('status'),env);assert.equal(r.status,200);
+ const status=await r.json();assert.equal(status.serviceState,'reconcile');assert.equal(status.balance,10);assert.equal(calls(),0);
 });

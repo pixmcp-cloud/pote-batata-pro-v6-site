@@ -10,3 +10,7 @@ FIREBASE_PROJECT_ID = "potobatata-b71f3"
 ALLOWED_ORIGINS = "https://pdv.livresom.com,https://potobatata-b71f3.web.app,https://nucleobit.com.br"
 ENABLE_WRITES = "false"
 VOICE_PILOT_ENABLED = "true"
+
+# Customer canary stays closed until commercial approval and authorized UID/voice lists.
+VOICE_CUSTOMER_PILOT_ENABLED = "false"
+VOICE_CUSTOMER_COMMERCIAL_APPROVED = "false"

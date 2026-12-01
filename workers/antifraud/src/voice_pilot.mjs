@@ -1,7 +1,7 @@
 // ADM-only canary. Separate routes from stock; no public audio operations.
 import {verifyFirebaseToken,serviceAccessToken} from './auth.mjs';
 import {createFirestoreRepository} from './firestore.mjs';
-import {durationQuote,validateText,validateVoiceOptions,commercialReady,canReserve} from '../../../voice_backend/policy.mjs';
+import {durationQuote,validateText,validateVoiceOptions,commercialReady,canReserve,authorized,isFranchise} from '../../../voice_backend/policy.mjs';
 import {PREVIEW_MAX_CHARS,choosePreviewPhrase,PREVIEW_MAX,previewPath,encodePreview,decodePreview} from './voice_preview.mjs';
 import {validateClone} from '../../../voice_backend/clone_policy.mjs';
 const origins=new Set(['https://pdv.livresom.com','https://potobatata-b71f3.web.app','https://pixmcp-cloud.github.io','https://nucleobit.com.br']);
@@ -27,7 +27,32 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
   return (Array.isArray(v.voices)?v.voices:[]).filter(x=>validVoiceId(x.voice_id)).map(x=>({id:x.voice_id,name:String(x.name||'Voz').slice(0,120),description:String(x.description||'').slice(0,250),labels:Object.fromEntries(['gender','age','accent','language'].filter(k=>typeof x.labels?.[k]==='string').map(k=>[k,x.labels[k].slice(0,80)])),previewUrl:typeof x.preview_url==='string'?x.preview_url:null}));
  }
  async function transaction(env,fn){const t=await repo(env).transaction();try{return await fn(t)}finally{await t.rollback();}}
- async function profile(t,uid){const p=await t.get('users/'+uid);if(!p||p.data?.email!=='pixmcp@gmail.com'||p.data?.accessPolicy?.voiceAiEnabled===false)fail('Conta ADM não autorizada.',403);return p;}
+ function profileForPolicy(data){
+  const l=data?.license,expires=l?.expiresAt;
+  if(typeof expires!=='string')return data;
+  const at=Date.parse(expires);
+  return {...data,license:{...l,expiresAt:{toMillis:()=>at}}};
+ }
+ async function profile(t,uid,actor=null){
+  const p=await t.get('users/'+uid);
+  if(!p||p.data?.accessPolicy?.voiceAiEnabled===false)fail('Conta nao autorizada.',403);
+  if(!actor||actor.admin){if(p.data?.email!=='pixmcp@gmail.com')fail('Conta ADM nao autorizada.',403);return p;}
+  const data=profileForPolicy(p.data);
+  if(isFranchise(data)||!authorized(data,clock(),false))fail('Licenca PRO/Vitalicio nao autorizada.',403);
+  return {...p,data};
+ }
+ function customerScope(env,user){
+  if(env.VOICE_CUSTOMER_PILOT_ENABLED!=='true'||env.VOICE_CUSTOMER_COMMERCIAL_APPROVED!=='true')return false;
+  const ids=String(env.VOICE_CUSTOMER_UIDS||'').split(',').filter(x=>/^[A-Za-z0-9:_-]{1,128}$/.test(x));
+  return ids.includes(user.uid)&&Boolean(String(env.VOICE_CUSTOMER_VOICE_IDS||'').trim());
+ }
+ async function actorVoices(env,actor){
+  const catalog=await usableVoices(env);
+  if(actor.admin)return catalog;
+  const allowed=new Set(String(env.VOICE_CUSTOMER_VOICE_IDS||'').split(',').filter(validVoiceId));
+  return catalog.filter(v=>allowed.has(v.id)&&v.officialClone!==true);
+ }
+
  async function wallet(t,uid){const w=await t.get('users/'+uid+'/aiWallet/main');if(!w||!Number.isSafeInteger(w.data?.balance)||w.data.balance<0||w.data.balance>100000000)fail('Carteira IA inválida.',423);return w;}
  const cloneRegistryPath='voicePilotOperations/cloneRegistry';
  const cloneLockPath='voicePilotOperations/cloneLock';
@@ -125,7 +150,10 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
    const token=req.headers.get('Authorization')||'';
    if(!/^Bearer [^\s]+$/.test(token))fail('Autenticação obrigatória.',401);
    let user;try{user=await verify(token.slice(7),env.FIREBASE_PROJECT_ID)}catch{fail('Sessão inválida.',401)}
-   if(!user?.isAdmin||user.email!=='pixmcp@gmail.com'||!/^[A-Za-z0-9:_-]{1,128}$/.test(user.uid))fail('Homologação exclusiva do ADM.',403);
+   if(!user||!/^[A-Za-z0-9:_-]{1,128}$/.test(user.uid))fail('Sessao invalida.',401);
+   const actor={admin:user.isAdmin===true&&user.email==='pixmcp@gmail.com'};
+   if(!actor.admin&&(!customerScope(env,user)||!['/voice/status','/voice/quote','/voice/generate'].includes(route)))fail('Homologacao exclusiva do ADM; acesso comercial ainda nao liberado.',403);
+   if(!actor.admin)await transaction(env,t=>profile(t,user.uid,actor));
    const cloneUpload=route==='/voice/admin/clone/create';
    const maxBytes=cloneUpload?12*1024*1024:16000;
    if(Number(req.headers.get('Content-Length')||0)>maxBytes)fail('Pedido muito grande.',413);
@@ -144,9 +172,9 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
     return new Response(bytes,{status:200,headers:{...headers,'Content-Type':'audio/mpeg','X-Voice-Preview-Text':encodeURIComponent(phrase)}});
    }
    if(route==='/voice/status'){
-    const balance=await transaction(env,async t=>{await profile(t,uid);return (await wallet(t,uid)).data.balance;});
-    const s=await subscription(env),catalog=await usableVoices(env);
-    return json({authorized:true,commercialReady:true,pilot:true,balance,voices:catalog,franchiseAllocation:null,providerRemaining:s.character_limit-s.character_count});
+    const availability=await transaction(env,async t=>{await profile(t,uid,actor);const w=await wallet(t,uid),lock=await t.get('voicePilotOperations/active');return {balance:w.data.balance,serviceState:lock?.data?.state==='reconcile'?'reconcile':lock?.data?.state==='reserved'?'busy':'ready'};});
+    const s=await subscription(env),catalog=await actorVoices(env,actor);
+    return json({authorized:true,commercialReady:true,pilot:actor.admin,...availability,voices:catalog,franchiseAllocation:null,providerRemaining:s.character_limit-s.character_count});
    }
    if(route==='/voice/quote'){
     let text,options,tariff;const voiceId=body.voiceId,seconds=body.seconds;
@@ -154,33 +182,53 @@ export function createVoicePilot({verify=verifyFirebaseToken,repo=env=>createFir
     if(!validVoiceId(voiceId))fail('Voz não autorizada.',403);
     const s=await subscription(env);
     if(s.character_limit-s.character_count<text.length)fail('Cota insuficiente.',423);
-    if(!(await usableVoices(env)).some(v=>v.id===voiceId))fail('Voz não disponível.',423);
+    if(!(await actorVoices(env,actor)).some(v=>v.id===voiceId))fail('Voz não disponível.',423);
     const id=uuid(),expiresAt=clock()+300000,path=base+'/voiceAiOrders/'+id;
-    const balance=await transaction(env,async t=>{await profile(t,uid);const w=await wallet(t,uid);if(w.data.balance<tariff.credits)fail('Saldo insuficiente.',409);await t.commit([put(path,{uid,text,voiceId,seconds,options,credits:tariff.credits,state:'quoted',expiresAt},null,['createdAt'])]);return w.data.balance;});
+    const balance=await transaction(env,async t=>{await profile(t,uid,actor);const w=await wallet(t,uid);if(w.data.balance<tariff.credits)fail('Saldo insuficiente.',409);await t.commit([put(path,{uid,text,voiceId,seconds,options,credits:tariff.credits,state:'quoted',expiresAt},null,['createdAt'])]);return w.data.balance;});
     return json({quoteId:id,credits:tariff.credits,seconds,maxChars:tariff.maxChars,balance,franchiseAllocation:null});
    }
    if(route==='/voice/generate'){
     const id=body.quoteId;if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))fail('Cotação inválida.');
     const path=base+'/voiceAiOrders/'+id,lockPath='voicePilotOperations/active';
-    const s=await subscription(env),catalog=await usableVoices(env);
+    const s=await subscription(env),catalog=await actorVoices(env,actor);
     const q=await transaction(env,async t=>{
-     const p=await profile(t,uid),w=await wallet(t,uid),order=await t.get(path),lock=await t.get(lockPath);
+     const p=await profile(t,uid,actor),w=await wallet(t,uid),order=await t.get(path),lock=await t.get(lockPath);
      const data=order?.data;
-     if(!canReserve({profile:p.data,commercial:true,quote:data,balance:w.data.balance,uid,now:clock(),admin:true}))fail('Cotação expirada, usada ou saldo insuficiente.',409);
+     if(!canReserve({profile:p.data,commercial:true,quote:data,balance:w.data.balance,uid,now:clock(),admin:actor.admin}))fail('Cotação expirada, usada ou saldo insuficiente.',409);
      if(lock?.data?.state==='reserved'||lock?.data?.state==='reconcile')fail('Há geração em andamento ou pendente de conciliação.',409);
      if(durationQuote(data.text,data.seconds,cfg).credits!==data.credits||!catalog.some(v=>v.id===data.voiceId)||s.character_limit-s.character_count<data.text.length)fail('Cotação ou cota alterada.',409);
      validateVoiceOptions(data.options);
      const debitId='voice-'+id+'-debit',before=w.data.balance,after=before-data.credits;
-     await t.commit([put(wp,{balance:after,lastEventId:debitId},w),put(wp+'/entries/'+debitId,{kind:'voice_debit',before,after,delta:-data.credits,reason:'Reserva de locução ADM',actorUid:uid},null,['at']),put(path,{...data,state:'reserved',reservedAt:clock()},order),put(lockPath,{state:'reserved',quoteId:id,uid},lock)]);
+     await t.commit([put(wp,{balance:after,lastEventId:debitId},w),put(wp+'/entries/'+debitId,{kind:'voice_debit',before,after,delta:-data.credits,reason:actor.admin?'Reserva de locução ADM':'Reserva de locução QA',actorUid:uid},null,['at']),put(path,{...data,state:'reserved',reservedAt:clock()},order),put(lockPath,{state:'reserved',quoteId:id,uid},lock)]);
      return data;
     });
+    let synthesisStarted=false;
     try{
-     const opts=validateVoiceOptions(q.options),audio=await provider(env,'/v1/text-to-speech/'+encodeURIComponent(q.voiceId)+'?output_format=mp3_44100_128',{text:q.text,model_id:opts.modelId,voice_settings:opts.voiceSettings,...(opts.languageCode?{language_code:opts.languageCode}:{})});
+     const opts=validateVoiceOptions(q.options);
+     // Fresh quota under reservation lock; no synthesis before this check.
+     const fresh=await subscription(env);
+     if(fresh.character_limit-fresh.character_count<q.text.length)fail('Cota insuficiente.',423);
+     synthesisStarted=true;
+     const audio=await provider(env,'/v1/text-to-speech/'+encodeURIComponent(q.voiceId)+'?output_format=mp3_44100_128',{text:q.text,model_id:opts.modelId,voice_settings:opts.voiceSettings,...(opts.languageCode?{language_code:opts.languageCode}:{})});
      if(!audio.headers.get('Content-Type')?.startsWith('audio/'))fail('Formato inesperado.',502);
      const bytes=await audio.arrayBuffer();if(!bytes.byteLength||bytes.byteLength>15*1024*1024)fail('Áudio inválido.',502);
      await transaction(env,async t=>{const order=await t.get(path),lock=await t.get(lockPath);if(order?.data?.state!=='reserved'||lock?.data?.quoteId!==id)fail('Conciliação necessária.',409);await t.commit([put(path,{...order.data,state:'completed',completedAt:clock(),providerRequestId:audio.headers.get('request-id')||null},order),put(lockPath,{state:'completed',quoteId:id,uid},lock)]);});
      return new Response(bytes,{status:200,headers:{...headers,'Content-Type':'audio/mpeg'}});
-    }catch(e){try{await transaction(env,async t=>{const order=await t.get(path),lock=await t.get(lockPath);if(order?.data?.state==='reserved'&&lock?.data?.quoteId===id)await t.commit([put(path,{...order.data,state:'reconcile'},order),put(lockPath,{state:'reconcile',quoteId:id,uid},lock)]);})}catch{}fail('Geração não confirmada. Reserva preservada para conciliação; não repita.',502);}
+    }catch(e){
+      if(!synthesisStarted){
+       let returned=false;
+       try{await transaction(env,async t=>{
+        const order=await t.get(path),lock=await t.get(lockPath),w=await wallet(t,uid),refundId='voice-'+id+'-preflight-refund',refund=await t.get(wp+'/entries/'+refundId);
+        if(order?.data?.state!=='reserved'||lock?.data?.quoteId!==id||lock?.data?.uid!==uid||refund)fail('Conciliacao necessaria.',409);
+        const before=w.data.balance,after=before+q.credits;
+        if(!Number.isSafeInteger(after)||after>100000000)fail('Carteira invalida.',409);
+        await t.commit([put(wp,{balance:after,lastEventId:refundId},w),put(wp+'/entries/'+refundId,{kind:'voice_refund',before,after,delta:q.credits,reason:'Preflight recusado antes da sintese',actorUid:uid},null,['at']),put(path,{...order.data,state:'preflight_rejected',completedAt:clock()},order),put(lockPath,{state:'completed',quoteId:id,uid},lock)]);
+       });returned=true;}catch{}
+       if(returned)fail('Cota ou conexao indisponivel antes da sintese. IA COIN devolvida.',423);
+      }
+      try{await transaction(env,async t=>{const order=await t.get(path),lock=await t.get(lockPath);if(order?.data?.state==='reserved'&&lock?.data?.quoteId===id)await t.commit([put(path,{...order.data,state:'reconcile'},order),put(lockPath,{state:'reconcile',quoteId:id,uid},lock)]);})}catch{}
+      fail('Geracao nao confirmada. Reserva preservada para conciliacao; nao repita.',502);
+     }
    }
    fail('Rota inexistente.',404);
   }catch(e){return json({error:e.publicStatus?e.message:'Operação indisponível. Consulte o histórico.'},e.publicStatus||503);}
