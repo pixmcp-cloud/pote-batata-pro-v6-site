@@ -118,3 +118,19 @@ test('clone validates MP3 WAV M4A AAC and OGG containers',()=>{
  make('audio/aac',b=>{b[0]=255;b[1]=241},'aac');
  make('audio/ogg',b=>{b.write('OggS');b.write('OpusHead',28)},'ogg');
 });
+
+test('Eleven v4 policy: model authorization, supported settings, franchise 30s and ADM unrestricted estimate',()=>{
+ const cfg={providerMicroBrlPer1000:1500000,creditMicroBrl:1100000};
+ const v4={modelId:'eleven_v4',languageCode:'pt',voiceSettings:{stability:.45,similarity_boost:.8}};
+ assert.throws(()=>validateVoiceOptions(v4));
+ assert.deepEqual(validateVoiceOptions(v4,{allowV4:true}),v4);
+ assert.throws(()=>validateVoiceOptions({...v4,voiceSettings:{...v4.voiceSettings,speed:1}},{allowV4:true}));
+ assert.throws(()=>validateVoiceOptions({...v4,voiceSettings:{...v4.voiceSettings,style:.2}},{allowV4:true}));
+ assert.throws(()=>validateVoiceOptions({...v4,voiceSettings:{...v4.voiceSettings,stability:1.1}},{allowV4:true}));
+ assert.deepEqual(durationQuote('x'.repeat(300),30,cfg,{maxSeconds:30,maxChars:300,costMultiplier:2}),{seconds:30,credits:2,maxChars:300});
+ assert.throws(()=>durationQuote('x'.repeat(301),30,cfg,{maxSeconds:30,maxChars:300,costMultiplier:2}));
+ assert.throws(()=>durationQuote('x',45,cfg,{maxSeconds:30,maxChars:300,costMultiplier:2}));
+ assert.deepEqual(durationQuote('x'.repeat(1000),100,cfg,{adminUnlimited:true,maxChars:100000,costMultiplier:2}),{seconds:100,credits:7,maxChars:100000});
+ assert.throws(()=>durationQuote('x'.repeat(1000),101,cfg,{adminUnlimited:true,maxChars:100000,costMultiplier:2}));
+ assert.throws(()=>durationQuote('x'.repeat(100001),10001,cfg,{adminUnlimited:true,maxChars:100000,costMultiplier:2}));
+});
