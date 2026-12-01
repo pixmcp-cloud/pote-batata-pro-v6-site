@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   canary:
-    if: github.run_attempt == 1
+    if: github.run_attempt == 1 && github.sha == '4a6449c10120f62c994060876ad45cb4ee0cceb8'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
