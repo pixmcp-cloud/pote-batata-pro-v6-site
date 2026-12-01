@@ -208,3 +208,31 @@ test('Eleven v4 remains closed when the explicit server flag is off, including A
  assert.equal((await handler(request('quote',{voiceId,text:'Teste',seconds:15,...v4}),env)).status,403);
  assert.equal(calls(),0);
 });
+
+
+function cloneFixture(){const bytes=Buffer.alloc(2048);bytes.write('RIFF',0);bytes.write('WAVE',8);return {requestId:id,name:'Locutor oficial',description:'Locucao',consent:true,consentRef:'termo-001',mime:'audio/wav',audio:bytes.toString('base64')};}
+test('external BI shared lock blocks PDV clone, preview and synthesis without debit',async()=>{
+ const {docs,handler,calls,cloneCalls}=setup();
+ await handler(request('quote',{voiceId,text:'Teste',seconds:15}),env);
+ docs.set('voicePilotOperations/active',{state:'reserved',product:'brasil-inflaveis',jobId:id});
+ for(const [route,body] of [['admin/clone/create',cloneFixture()],['preview',{voiceId}],['generate',{quoteId:id}]]){
+  assert.equal((await handler(request(route,body),env)).status,409);
+ }
+ assert.equal(calls(),0);assert.equal(cloneCalls(),0);assert.equal(docs.get(wp).balance,10);
+ assert.equal(docs.get('voicePilotOperations/active').product,'brasil-inflaveis');
+});
+test('legacy clone pending blocks preview and synthesis without debit',async()=>{
+ const {docs,handler,calls}=setup();
+ await handler(request('quote',{voiceId,text:'Teste',seconds:15}),env);
+ docs.set('voicePilotOperations/cloneLock',{state:'reconcile',requestId:id});
+ assert.equal((await handler(request('preview',{voiceId}),env)).status,409);
+ assert.equal((await handler(request('generate',{quoteId:id}),env)).status,409);
+ assert.equal(calls(),0);assert.equal(docs.get(wp).balance,10);
+});
+test('completed clone releases both locks; preview can then proceed',async()=>{
+ const {docs,handler,calls,cloneCalls}=setup();
+ assert.equal((await handler(request('admin/clone/create',cloneFixture()),env)).status,200);
+ for(const p of ['voicePilotOperations/active','voicePilotOperations/cloneLock'])assert.equal(docs.get(p).state,'completed');
+ assert.equal((await handler(request('preview',{voiceId}),env)).status,200);
+ assert.equal(cloneCalls(),1);assert.equal(calls(),1);
+});
