@@ -12,7 +12,7 @@ jobs:
   verify:
     if: github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,6 +47,14 @@ jobs:
           npm ci --prefix workers/antifraud --ignore-scripts --no-audit --no-fund
           node --test workers/antifraud/test/voice_pilot.test.mjs
           node --test voice_backend/policy.test.mjs
+      - name: Install free audio validator before any synthesis
+        run: |
+          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          command -v ffprobe
+          command -v ffmpeg
       - name: One real synthesis - isolated wallet and premade voice
         env:
           ELEVENLABS_API_KEY: ${{ secrets.CHAVE_LIVRESOM_ELEVENLABS }}
